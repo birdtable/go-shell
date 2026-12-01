@@ -1,6 +1,7 @@
-// Package hookfiles holds go-shell's hooks folder to the one hook it has. task hooks points a clone's
-// core.hooksPath at the tracked hooks/, and git then runs each hook it finds there from the tree that
-// is checked out, not from the clone's own .git/hooks. A branch that adds hooks/post-checkout,
+// Package hookfiles holds go-shell's hooks folder to the one hook it has. task hooks installs
+// origin/main's hooks/ in the clone's git dir and points core.hooksPath there, so every hook on main
+// runs in each armed clone. A clone whose core.hooksPath is the tracked hooks/ instead runs each hook
+// it finds there from the tree that is checked out. There a branch that adds hooks/post-checkout,
 // post-merge, post-rewrite or pre-commit would run its code in the clone of whoever checks it out,
 // merges it or rebases it. So the tests list the folder as the checkout has it and want exactly
 // pre-push, a regular file: any other entry, a dotfile, a folder or a link among them, is red, and so
@@ -8,11 +9,11 @@
 // pull request that adds a hook off main. They make no checkout safe: the same pull request can
 // change or delete these tests and be green, and a checkout made before CI ends runs the hook
 // anyway. So a branch's hooks/ diff is read before it is checked out, merged or rebased, or it is
-// checked out only in a clone where task hooks has not run.
+// checked out only in a clone whose core.hooksPath is not the tracked hooks/.
 //
-// Not held here, and held by review: what pre-push itself runs, which is hatch leak, and
-// tools/hatch.mod and tools/hatch.sum in the tree it is pushed from, which pick the hatch it builds
-// and runs; and a Taskfile whose hooks task points core.hooksPath at another folder, which
+// Not held here, and held by review: what pre-push itself runs, which is hatch leak and hatch fmt;
+// tools/hatch.mod and tools/hatch.sum on main, which pick the hatch task hooks builds and installs;
+// and a Taskfile whose hooks task points core.hooksPath at another folder, which
 // takes effect only when task hooks runs on that tree, and running task there runs that tree's code
 // anyway. A file in hooks/ that the checkout has but git does not track, such as an editor's, is red
 // here as well: git would run it just the same.

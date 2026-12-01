@@ -12,10 +12,12 @@
 # The host is <os>-<arch> as Go names them. tools/gate's budget step reads the one host line, and hatch budget
 # reads a budget row through its --row, a key, a colon, a space and whole seconds; so the shape is narrow: a
 # comment line, or a key, a colon and a number.
-# The push tier has no row: it is hatch leak, which tests nothing, and the tests and checks it ran are CI's.
+# The push tier is hatch leak and hatch fmt, which test nothing. pre-push-budget is the most a push is meant
+# to take on any host. No step judges it: hooks/pre-push's --timeout, ten times it, is a hang guard.
 host: darwin-arm64
 pre-commit-floor: 1.18
 pre-commit-budget: 2
+pre-push-budget: 10
 release-floor: 11.32
 release-budget: 20
 release-budget-session: 60

@@ -7,8 +7,8 @@ version: "3"
 # pinned tool fits too. A member waits only for one it needs; none of these needs
 # another, so none waits. The commit and release tiers' budget step is tools/gate's budget, which has
 # hatch budget hold the tier's elapsed seconds to its budget in budgets.yaml. The push tier tests
-# nothing and has no budget: it is hatch leak, what a push would publish, and CI runs the tests and
-# the release tier's checks on every pull request (.github/workflows/test.yml).
+# nothing and no step judges its time: it is hatch leak, what a push would publish, and hatch fmt,
+# and CI runs the tests and the release tier's checks on every pull request (.github/workflows/test.yml).
 # hatch is pinned in tools/hatch.mod and called through go tool, as
 # test calls hatch tests.
 #
@@ -40,10 +40,10 @@ tasks:
       - go tool -modfile=tools/task.mod task --list
 
   hooks:
-    desc: point git at hooks/, once per clone
+    desc: arm this clone, from main, and again after main moves - origin/main's hooks/ and its pinned hatch installed in the git dir, core.hooksPath there; its worktrees share it
     cmds:
-      - cmd: git config core.hooksPath hooks
-        timeout: 1m
+      - cmd: '{{.TOOL}}/hatch.mod hatch hook arm'
+        timeout: 5m
 
   fmt:
     desc: fail on a file gofmt would change
@@ -266,15 +266,18 @@ tasks:
     internal: true
     deps: [fmt, vet, lint, workflows, secrets-staged, taskfile]
 
-  # The push tier guards what leaves and tests nothing. hooks/pre-push runs this task, and hatch leak
-  # reads HEAD against its merge base with origin/main. It runs the hooks diff, public-text, the
-  # private names (the list GRAGAS_NAMES_FILE names), the secrets scan, and go build and go vet of the
-  # changed packages. It has no budget row.
+  # The push tier guards what leaves and tests nothing: hatch leak, which runs the hooks diff,
+  # public-text, the private names (the list GRAGAS_NAMES_FILE names) and the secrets scan, then hatch
+  # fmt. It builds, vets, tests and lints nothing: those are CI's. hooks/pre-push runs the same two
+  # steps with the hatch armed from origin/main, not through this task, which is for a run by hand.
+  # budgets.yaml's pre-push-budget is what a push is meant to take; nothing judges it.
   pre-push:
-    desc: the tier a push runs, what would leave and not whether it works; CI runs the tests and checks
+    desc: what a push checks, what would leave and gofmt, not whether it works; CI runs the tests and checks
     cmds:
       - cmd: '{{.TOOL}}/hatch.mod hatch leak --names-list-env GRAGAS_NAMES_FILE'
-        timeout: 30m
+        timeout: 2m
+      - cmd: '{{.TOOL}}/hatch.mod hatch fmt'
+        timeout: 1m
 
   # ci is what CI's checks job runs on Linux, macOS and Windows for every pull request, in place of the
   # push tier's old members: the release tier's members but test, which is CI's test job, vuln, its

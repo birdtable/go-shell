@@ -73,7 +73,8 @@ func TestHooksHoldPrePushAlone(t *testing.T) {
 	}
 	if len(got) != 0 {
 		t.Errorf("hooks/ holds more than %s as a regular file: %q. git runs each hook in hooks/ from the "+
-			"checked-out tree in every clone where task hooks ran, so a hook added here runs on checkout, "+
+			"checked-out tree in a clone whose core.hooksPath is that folder, and task hooks installs main's, "+
+			"so a hook added here can run on checkout, "+
 			"merge or rebase; go-shell keeps %s alone", hook, got, hook)
 	}
 }

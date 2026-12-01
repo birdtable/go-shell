@@ -17,7 +17,7 @@ by `go tool` on first use, so nothing is installed on your machine.
 
 ```sh
 git clone https://github.com/birdtable/go-shell && cd go-shell
-go tool -modfile=tools/task.mod task hooks      # installs the git hooks
+go tool -modfile=tools/task.mod task hooks      # on main: arms the clone with main's git hook
 go tool -modfile=tools/task.mod task release    # every test and every check, as CI runs them
 ```
 
@@ -25,9 +25,9 @@ go tool -modfile=tools/task.mod task release    # every test and every check, as
 
 - `pre-commit` is the one to run before a commit: formatting, vet, lint, the workflows, the
   Taskfile and a scan of the staged files for secrets. It runs no tests.
-- `pre-push` runs on each push and tests nothing: it is `hatch leak`, which checks what the push
-  would publish (a change to `hooks/`, private names and paths, secrets) and builds and vets the
-  changed packages.
+- `pre-push` runs on each push and tests nothing: `hatch leak` checks what the push would publish
+  (a change to `hooks/`, private names and paths, secrets), then `hatch fmt` checks gofmt. It reads
+  the private-names list from the file `GRAGAS_NAMES_FILE` names, and refuses a push without it.
 - `release` runs every test and every check, the module audit and licences among them.
 
 CI runs the tests with the race detector, `govulncheck`, lint, `task api` (which holds the exported
@@ -43,10 +43,11 @@ MSYS shells run on Windows alone.
 ## Pull requests
 
 - Keep a pull request to one change, and say in its description what it changes and why.
-- The hook runs `task pre-push`'s check on each push once `task hooks` is set up. A pull request
+- Once `task hooks` has armed the clone, each push runs the pre-push check. A pull request
   lands when CI is green on Linux, macOS and Windows.
-- `task hooks` makes git run the hooks in `hooks/` as the checked-out tree has them, so check out
-  someone else's pull request only in a clone where `task hooks` hasn't run, or read it on GitHub.
+- `task hooks` installs `origin/main`'s `hooks/`, and the hatch its `tools/hatch.mod` pins, in the
+  clone's git dir and points `core.hooksPath` there, so a checked-out branch's hooks don't run. Run
+  it from `main`, again after `main` changes the hook or the pin: until then a push is refused.
 - A change a user would notice gets a changelog entry: `go tool -modfile=tools/changie.mod changie new`.
 - A new exported name needs a doc comment and a test, and a refusal needs a test that it refuses.
 - Every exported default must be safe, documented and overridable: a value only a caller can know
