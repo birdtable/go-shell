@@ -438,6 +438,15 @@ linters:
       - path: ^shell/msys_windows_test\.go$
         linters: [forbidigo]
         text: "cli\\.config\\.3:"
+      # internal/hookfiles' hook test starts sh on a copy of a file in hooks/, against a stand-in hatch, to
+      # see what it runs and refuses; the package has no other test that starts a program.
+      - path: ^internal/hookfiles/run_other_test\.go$
+        linters: [depguard]
+        text: "cli\\.process\\.1:"
+      # G204, G304: that test starts sh on the copy it made and reads files by paths the test makes.
+      - path: ^internal/hookfiles/run_other_test\.go$
+        linters: [gosec]
+        text: "G(204|304):"
       # tools/bestfit is a generator a person runs by hand on Windows to write shell's best-fit table:
       # it is a main like those of cmd/, so it writes the process's streams and exits with a code.
       - path: ^tools/bestfit/main\.go$

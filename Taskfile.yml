@@ -268,7 +268,7 @@ tasks:
 
   # The push tier guards what leaves and tests nothing: hatch leak, which runs the hooks diff,
   # public-text, the private names (the list GRAGAS_NAMES_FILE names) and the secrets scan, then hatch
-  # fmt. It builds, vets, tests and lints nothing: those are CI's. hooks/pre-push runs the same two
+  # fmt. It builds, vets, tests and lints nothing: those are CI's. hooks/pre-push-tier runs the same two
   # steps with the hatch armed from origin/main, not through this task, which is for a run by hand.
   # budgets.yaml's pre-push-budget is what a push is meant to take; nothing judges it.
   pre-push:
