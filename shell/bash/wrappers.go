@@ -15,6 +15,9 @@ type wrapper struct {
 	long map[string]bool
 	// strict refuses an option that is not listed: it may take the next word as its value.
 	strict bool
+	// closed refuses a long option that is not listed, a shortened one among them, which GNU
+	// programs take for the whole name.
+	closed bool
 	// skip is how many words stand between the options and the command.
 	skip int
 }
@@ -39,11 +42,17 @@ func wrapperNamed(name string) (wrapper, bool) {
 	case "exec":
 		return wrapper{valued: "a"}, true
 	case "time":
-		return wrapper{valued: "of", long: longOptions("", "output format")}, true
+		return wrapper{
+			valued: "of", closed: true,
+			long: longOptions("append portability verbose quiet help version", "output format"),
+		}, true
 	case "nice":
-		return wrapper{valued: "n", long: longOptions("", "adjustment")}, true
+		return wrapper{valued: "n", closed: true, long: longOptions("help version", "adjustment")}, true
 	case "timeout":
-		return wrapper{valued: "sk", long: longOptions("", "signal kill-after"), skip: 1}, true
+		return wrapper{
+			valued: "sk", closed: true, skip: 1,
+			long: longOptions("foreground preserve-status verbose help version", "signal kill-after"),
+		}, true
 	case "env":
 		return wrapper{
 			flags: "i0v", valued: "uCS", strict: true,
@@ -121,7 +130,9 @@ func (r *reader) after(name string, w wrapper, words []word) ([]word, error) {
 		if !o.split {
 			continue
 		}
-		if err := r.spend(len(o.value.text)); err != nil {
+		// The words after the option are copied below, so they are paid for too: a line of many -S
+		// would otherwise cost the square of its length.
+		if err := r.spend(len(o.value.text) + len(words) - i); err != nil {
 			return nil, err
 		}
 		more, err := splitString(o.value)
@@ -141,7 +152,7 @@ func (w wrapper) option(name string, words []word, i int) (option, error) {
 	if long, ok := strings.CutPrefix(a, "--"); ok {
 		key, value, joined := strings.Cut(long, "=")
 		valued, known := w.long[key]
-		if !known && w.strict {
+		if !known && (w.strict || w.closed) {
 			return option{}, unknown(name, "--"+key)
 		}
 		o := option{split: key == "split-string" && name == "env", next: i + 1}

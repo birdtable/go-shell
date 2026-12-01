@@ -16,9 +16,10 @@ import (
 )
 
 // ErrUnparsed is a line Commands could not read: a syntax error, a line longer than Limits.Bytes,
-// scripts nested past Limits.Depth, scripts that together are too long to read, or an option of sudo,
-// doas or env that it does not know. The error says which. A caller that guards a command treats such a
-// line as one that may run it.
+// scripts nested past Limits.Depth, scripts that together are too long to read (the words env -S
+// makes it copy count too), an option of sudo, doas or env that it does not know, or a long option of
+// time, nice or timeout that it does not know. The error says which. A caller that guards a command
+// treats such a line as one that may run it.
 var ErrUnparsed = errors.New("bash: line not parsed")
 
 const (
