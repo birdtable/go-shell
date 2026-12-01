@@ -1,0 +1,17 @@
+shell	TestQuoteCmdIsReadBackByCmdExe	windows	A line Quote writes for Cmd, run by cmd.exe itself, gives a native program the argv that was quoted.
+shell	TestQuoteMSYSIsThePOSIXLineBehindTheTwoAssignments	all	Quote in MSYS writes MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' and then the POSIX line, word for word, and the empty line for an empty argv.
+shell	TestQuoteMSYSLineGivesAProgramTheArgvInGitBash	windows	A line Quote writes for MSYS, run by the bash of Git for Windows, gives a native program the argv that was quoted, a word that starts with a slash among them.
+shell	TestQuoteMSYSRefusesEveryRuneOfTheBestFitTable	all	Quote refuses in MSYS every rune that Windows best-fit turns into a quote, a backslash, a space or a tab, with ErrBestFit, and POSIX quotes the same word.
+shell	TestQuoteMSYSRefusesWhatPOSIXRefuses	all	Quote in MSYS refuses what POSIX refuses, with the same error, and passes what POSIX passes but a best-fit rune.
+shell	TestQuotePowerShellGivesAProgramTheArgv	windows	A line Quote writes for PowerShell, run by Windows PowerShell 5.1, gives a native program the argv that was quoted.
+shell	TestQuoteRefusesEveryControlAndFormatRune	all	Quote refuses every control and format rune but NUL, LF and CR, which keep their own errors, in all three dialects, with ErrControl.
+shell	TestQuoteRefusesEveryRuneOfTheBestFitTable	all	Quote refuses in Cmd and PowerShell every rune that Windows best-fit turns into a quote, a backslash, a space or a tab, with ErrBestFit, and POSIX passes it.
+shell	TestQuoteWindowsIsOneLineForBothShells	all	Quote in Windows writes one line for a path holding ; & or |, a plain word bare and any other in double quotes with nothing escaped, and never joins two commands.
+shell	TestQuoteWindowsLineIsReadBackByCmdAndPowerShell	windows	A line Quote writes for Windows, run by cmd.exe, by Windows PowerShell 5.1 and by pwsh 7 in Legacy and Standard mode, gives a native program the argv that was quoted.
+shell	TestQuoteWindowsRefusesWhatNoOneLineServes	all	Quote in Windows keeps every refusal of Cmd and PowerShell and refuses with ErrWindows a $ or a backtick, a quoted word that ends in a backslash and a first word that is not plain.
+shell	TestShownAndInvisibleNameTheRuneClasses	all	Shown and Invisible hold for every rune class Quote refuses with ErrControl: controls, format, separators, spaces, blanks, unassigned, and a mark or Hangul jamo at the start of an argument or after a space.
+shell	TestShownIsWhatQuoteAnswersWithErrControlForEveryRune	all	For every rune alone, in a word, at the start and after a space, Shown is what Quote does not answer with ErrControl, in all three dialects.
+shell	TestShownSaysNothingOfTheOtherRefusals	all	Shown is true for a text that Quote refuses for another cause (a double quote, a percent, best-fit, a trailing backslash) and false for one that also holds a hidden rune.
+shell	TestSplitReadsNoCmdAndNoOtherDialect	all	Split answers ErrDialect for Cmd and for a value that is no dialect.
+shell	TestSplitReadsWhatQuoteWrote	all	Split gives back the argv Quote wrote, in POSIX, PowerShell and Windows, for plain, spaced, quoted, empty and quote-holding words.
+shell	TestSplitRefusesWhatQuoteNeverWrites	all	Split refuses with ErrNotQuoted, naming the byte offset, an unclosed quote, an operator, a dollar, a backtick, a glob, a comment, a backslash form, a bare word Quote would quote and a word Quote refuses, per dialect.

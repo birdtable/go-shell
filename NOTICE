@@ -1,0 +1,10 @@
+go-shell
+Copyright 2026 The go-shell Authors
+
+This product is licensed under the Apache License, Version 2.0 (LICENSE).
+
+The packages shell and internal/bestfit and the generator tools/bestfit were first written in
+go-console, a module of the same authors, under the same licence, and were moved here unchanged in
+behaviour.
+
+The library uses no module outside the Go standard library.
