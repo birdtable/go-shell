@@ -9,6 +9,9 @@ packages:
   - path: shell
     role: library
     job: an argument list quoted as one line a person can paste into a shell, and that line read back
+  - path: shell/bash
+    role: library
+    job: the simple commands a Bash line runs, read with mvdan.cc/sh/v3's syntax and expand
   - path: internal/bestfit
     role: leaf
     job: the runes a Windows best-fits into a quote, a backslash or a space, read from the Windows it runs on
