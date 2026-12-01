@@ -7,4 +7,6 @@ The packages shell and internal/bestfit and the generator tools/bestfit were fir
 go-console, a module of the same authors, under the same licence, and were moved here unchanged in
 behaviour.
 
-The library uses no module outside the Go standard library.
+Outside the Go standard library, the library uses one module:
+
+  mvdan.cc/sh/v3 v3.14.1 (BSD-3-Clause), which the package shell/bash reads a line with.

@@ -46,10 +46,13 @@ argument it refuses.
 - [`shell`](https://pkg.go.dev/github.com/birdtable/go-shell/shell): `Quote`, `Split`, the
   dialects, and `Shown` and `Invisible`, which say whether a text holds a character a terminal
   hides. [Its README](shell/README.md) has a short tour.
+- [`shell/bash`](https://pkg.go.dev/github.com/birdtable/go-shell/shell/bash): `Commands`, the
+  simple commands a Bash line runs. [Its README](shell/bash/README.md) says what it reads.
 
 ### Built on
 
-The standard library alone. `go.mod` requires no module.
+`shell` is built on the standard library alone. `shell/bash` parses with
+[`mvdan.cc/sh/v3`](https://pkg.go.dev/mvdan.cc/sh/v3).
 
 ## Systems
 
