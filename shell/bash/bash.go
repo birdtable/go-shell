@@ -68,8 +68,9 @@ type reader struct {
 //
 // Leading assignments are left out, and so are the wrappers env, command, builtin, exec, nohup, time,
 // nice, timeout, sudo and doas, each known by its base name, with their options. A wrapper with no
-// command after it is given as written. The script of sh, bash, zsh, dash or ksh with -c, and the
-// words of eval, are read as Bash in turn, and their commands take the place of that command.
+// command after it is given as written. The script of sh, bash, zsh, dash, ksh, rbash, ash or mksh
+// (or busybox sh) with -c, the words of eval, and the action of trap, are read as Bash in turn, and
+// their commands take the place of that command. Any other shell is given as its own words.
 //
 // A line it cannot read is ErrUnparsed, and no command is returned with it.
 func Commands(line string, l Limits) ([]Command, error) {
@@ -170,12 +171,29 @@ func (r *reader) add(words []word) {
 	r.out = append(r.out, c)
 }
 
-// scriptOf is the script the command words hands to a shell to read: that of sh -c and its like, or
-// the words of eval joined by one space.
+// scriptOf is the script the command words hands to a shell to read: that of sh -c and its like
+// (busybox sh -c too), the words of eval joined by one space, or the action of trap.
 func scriptOf(words []word) (string, bool) {
 	switch path.Base(words[0].text) {
-	case "sh", "bash", "zsh", "dash", "ksh":
+	case "sh", "bash", "zsh", "dash", "ksh", "rbash", "ash", "mksh":
 		return dashC(words[1:])
+	case "busybox":
+		if len(words) > 1 {
+			switch path.Base(words[1].text) {
+			case "sh", "ash", "bash":
+				return dashC(words[2:])
+			}
+		}
+	case "trap":
+		// trap [--] action sigspec...: a lone word, or an option such as -p or -l, runs nothing.
+		rest := words[1:]
+		if len(rest) > 0 && rest[0].text == "--" {
+			rest = rest[1:]
+		}
+		if len(rest) < 2 || strings.HasPrefix(rest[0].text, "-") {
+			return "", false
+		}
+		return rest[0].text, true
 	case "eval":
 		rest := words[1:]
 		if len(rest) > 0 && rest[0].text == "--" {

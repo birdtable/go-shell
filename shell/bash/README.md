@@ -10,7 +10,7 @@ cmds, err := bash.Commands(`if true; then sudo -u root git push; fi`, bash.Limit
 ```
 
 - **Built on:** [`mvdan.cc/sh/v3`](https://pkg.go.dev/mvdan.cc/sh/v3), its parser and its quote removal.
-- **Adds:** a walk over every statement and substitution, wrappers such as `sudo`, `env` and `timeout` taken off with their options, and the scripts of `sh -c` and `eval` read in turn.
+- **Adds:** a walk over every statement and substitution, wrappers such as `sudo`, `env` and `timeout` taken off with their options, and the scripts of `eval`, `trap`, and `sh -c` (`bash`, `zsh`, `dash`, `ksh`, `rbash`, `ash`, `mksh` and `busybox sh`) read in turn. Any other shell is one command with its own words.
 - **The program configures:** how deep and how long a line may be. The defaults are 8 scripts and 256 KiB.
 
 It reads syntax and runs nothing, so it is no sandbox. It cannot see what a variable, an alias, a
