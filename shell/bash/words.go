@@ -15,62 +15,86 @@ func source(script string, n syntax.Node) string {
 
 // unquote is w, a word of script, with its quotes removed and each expansion left as written.
 func unquote(script string, w *syntax.Word) (word, error) {
-	// SplitBraces replaces the parts of the word it is given, so it is given a copy.
-	braces := *w
-	out := word{literal: !syntax.SplitBraces(&braces)}
+	literal := true
+	var found scan
 	var b strings.Builder
 	for i, part := range w.Parts {
 		var text string
-		var literal bool
 		var err error
 		switch p := part.(type) {
 		case *syntax.Lit:
-			text, literal = bare(p.Value, i == 0)
+			literal = literal && (i != 0 || !strings.HasPrefix(p.Value, "~"))
+			text = found.bare(p.Value)
 		case *syntax.SglQuoted:
 			text, err = quoted(p)
-			literal = true
+			found.before = 0
 		case *syntax.DblQuoted:
-			text, literal, err = double(script, p)
+			var plain bool
+			text, plain, err = double(script, p)
+			literal = literal && plain
+			found.before = 0
 		default:
 			text = source(script, p)
+			literal = false
 		}
 		if err != nil {
 			return word{}, err
 		}
 		b.WriteString(text)
-		out.literal = out.literal && literal
 	}
-	out.text = b.String()
-	return out, nil
+	return word{text: b.String(), literal: literal && !found.expands}, nil
 }
 
-// bare is unquoted text with its backslashes removed, and whether the shell takes it as it is: it
-// holds no glob and, at the start of a word, no tilde.
-func bare(s string, first bool) (string, bool) {
-	literal := !first || !strings.HasPrefix(s, "~")
-	bracket := false
+// scan follows the unquoted characters of one word, across its parts, for what the shell expands: a
+// glob, a brace list, or a tilde after = or a colon. It takes more for a brace list than Bash does,
+// and never less.
+type scan struct {
+	// before is the unquoted character just before, or 0.
+	before               byte
+	bracket, brace, list bool
+	expands              bool
+}
+
+// bare is unquoted text with its backslashes removed.
+func (s *scan) bare(text string) string {
 	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch c {
-		case '\\':
-			if i+1 < len(s) {
-				i++
-				if s[i] != '\n' {
-					b.WriteByte(s[i])
-				}
-				continue
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if c == '\\' && i+1 < len(text) {
+			i++
+			if text[i] != '\n' {
+				b.WriteByte(text[i])
+				s.before = 0
 			}
-		case '*', '?':
-			literal = false
-		case '[':
-			bracket = true
-		case ']':
-			literal = literal && !bracket
+			continue
 		}
+		s.take(c)
 		b.WriteByte(c)
 	}
-	return b.String(), literal
+	return b.String()
+}
+
+// take reads one unquoted character.
+func (s *scan) take(c byte) {
+	switch c {
+	case '*', '?':
+		s.expands = true
+	case '[':
+		s.bracket = true
+	case ']':
+		s.expands = s.expands || s.bracket
+	case '{':
+		s.brace = true
+	case ',':
+		s.list = s.list || s.brace
+	case '.':
+		s.list = s.list || s.brace && s.before == '.'
+	case '}':
+		s.expands = s.expands || s.list
+	case '~':
+		s.expands = s.expands || s.before == '=' || s.before == ':'
+	}
+	s.before = c
 }
 
 // quoted is the text a quoted part stands for, one that holds no expansion.
