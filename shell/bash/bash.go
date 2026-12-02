@@ -185,14 +185,13 @@ func scriptOf(words []word) (string, bool) {
 			}
 		}
 	case "trap":
-		// trap [--] action sigspec...: a lone word runs nothing. Without -- a word that starts with a
-		// dash is an option such as -p or -l; after -- any action but a lone - is one, -x; git push too.
+		// trap [--] action sigspec...: a lone word runs nothing, nor does a lone -. Any other first word is
+		// the action, one that starts with a dash too: zsh's trap has no options, so -x; git push runs there.
 		rest := words[1:]
-		ended := len(rest) > 0 && rest[0].text == "--"
-		if ended {
+		if len(rest) > 0 && rest[0].text == "--" {
 			rest = rest[1:]
 		}
-		if len(rest) < 2 || rest[0].text == "-" || (!ended && strings.HasPrefix(rest[0].text, "-")) {
+		if len(rest) < 2 || rest[0].text == "-" {
 			return "", false
 		}
 		return rest[0].text, true

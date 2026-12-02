@@ -64,6 +64,7 @@ func TestAGuardHoldsAPushAndLetsAMentionThrough(t *testing.T) {
 		"trap 'git push' EXIT",
 		"trap -- 'make deploy prod' INT TERM",
 		"trap -- '-x; git push' EXIT",
+		"trap '-x; git push' EXIT",
 		`rbash -c 'git push'`,
 		`mksh -c 'git push'`,
 		`ash -c 'git push'`,
