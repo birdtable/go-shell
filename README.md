@@ -36,6 +36,10 @@ if err != nil {
 fmt.Println(line) // git commit -m 'fix the parser'
 
 argv, err := shell.Split(shell.POSIX, line)
+if err != nil {
+	return err
+}
+fmt.Println(argv) // [git commit -m fix the parser]
 ```
 
 The caller chooses the dialect. An error wraps one of the package's named errors and says which
@@ -87,18 +91,15 @@ program may rely on, one promise a line, each held by a test.
 
 ## Contributing
 
-Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how to run the tests.
-
-## Reporting issues
-
-Report a bug or ask for a feature through the [issue forms](https://github.com/birdtable/go-shell/issues/new/choose).
-They are read as time allows, and no answer time is promised. A security problem is never an
-issue: report it privately, as [SECURITY.md](SECURITY.md) says.
+Bug reports, feature requests and pull requests are welcome, through the
+[issue forms](https://github.com/birdtable/go-shell/issues/new/choose) and pull requests. They are
+read as time allows, and no answer time is promised. [CONTRIBUTING.md](CONTRIBUTING.md) says how to
+run the tests.
 
 ## Security
 
 Please don't report a vulnerability in a public issue. [SECURITY.md](SECURITY.md) says how to
-report one privately.
+report one privately, through GitHub's private vulnerability reporting.
 
 ## License
 
