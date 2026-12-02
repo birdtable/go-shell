@@ -65,14 +65,15 @@ func runCopy(t *testing.T, name, hatch string, args ...string) (int, string, []s
 }
 
 // TestPrePushRunsTheArmedCheckThenTheRunner pushes to a remote with an ordinary name and wants the armed
-// check, then the hook runner with git's two arguments, the tier among its sources and as its task.
+// check, then the hook runner with git's two arguments as --remote and --url, the tier among its sources
+// and as its task.
 func TestPrePushRunsTheArmedCheckThenTheRunner(t *testing.T) {
 	t.Parallel()
 	code, out, calls := runCopy(t, hook, logged, "origin", "https://example.com/r.git")
 	if code != 0 || len(calls) != 2 || calls[0] != "hook armed" {
 		t.Fatalf("exit %d, calls %q, want 0, \"hook armed\" and the runner:\n%s", code, calls, out)
 	}
-	const start = "hook pre-push origin https://example.com/r.git --sources hooks/pre-push,hooks/pre-push-tier,"
+	const start = "hook pre-push --remote=origin --url=https://example.com/r.git --sources hooks/pre-push,hooks/pre-push-tier,"
 	if !strings.HasPrefix(calls[1], start) || !strings.HasSuffix(calls[1], "/"+tier) {
 		t.Errorf("the runner's call is %q, want it to start %q and end with the path of %s", calls[1], start, tier)
 	}
