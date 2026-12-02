@@ -1,3 +1,0 @@
-kind: Added
-body: '`shell/bash`: `Commands` says which simple commands a Bash line runs, with wrappers such as `sudo` and `env` taken off and the scripts of `sh -c` and `eval` read in turn. The module now requires `mvdan.cc/sh/v3`.'
-time: 2026-12-01T17:30:00Z
