@@ -7,6 +7,11 @@
 // A shell whose script comes from anywhere else, a pipe, a file, another descriptor or the terminal,
 // is given as its own words. A caller that guards a command treats such a bare shell as one that may
 // run anything, and so a shell with an operand or an option word that is not literal.
+//
+// It is built on mvdan.cc/sh/v3, its parser and its quote removal. It adds a walk over every statement
+// and substitution, takes wrappers such as sudo, env and timeout off with their options, and reads the
+// scripts that eval, trap and a shell are given. The caller sets Limits: how deep and how long a line
+// may be.
 package bash
 
 import (

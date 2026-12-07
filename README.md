@@ -2,21 +2,26 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/mark/go-shell-banner-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="docs/mark/go-shell-banner-light.svg">
-    <img src="docs/mark/go-shell-banner-light.svg" width="298" alt="go-shell: a shell prompt, a dollar sign and a coral cursor, then a coral bird in flight and the name">
+    <img src="docs/mark/go-shell-banner-light.svg" width="298" alt="go-shell">
   </picture>
 </p>
 
 # go-shell
 
-Quote an argument list as one line a person can paste into a shell, and read it back.
+Quote commands for any shell, and see what a Bash line will really run.
 
 [![Latest Release](https://img.shields.io/github/v/release/birdtable/go-shell)](https://github.com/birdtable/go-shell/releases)
 [![Go Reference](https://pkg.go.dev/badge/github.com/birdtable/go-shell.svg)](https://pkg.go.dev/github.com/birdtable/go-shell)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-A program that tells a person "run this" has to write a line their shell reads back as the same
-arguments. go-shell writes that line for POSIX shells, PowerShell, cmd, one line that cmd and
-PowerShell both read, and MSYS (Git Bash, MSYS2), and refuses what no quoting can carry.
+## Features
+
+- Check what a Bash line will run before you allow it: `shell/bash` sees through `sudo`, `env`, `sh -c`, `eval`, heredocs and pipelines.
+- One line that both cmd and PowerShell read the same way, for when you don't know which your user has.
+- Quoting for POSIX shells, PowerShell 5.1 and 7, cmd, and Git Bash or MSYS2.
+- You get an error, not a broken line, when no quoting can carry an argument.
+- Hidden characters are rejected, so people see everything they paste.
+- `Split` reads a quoted POSIX or PowerShell line back into its arguments.
 
 ## Install
 
@@ -24,82 +29,97 @@ PowerShell both read, and MSYS (Git Bash, MSYS2), and refuses what no quoting ca
 go get github.com/birdtable/go-shell
 ```
 
-go-shell needs Go 1.27 or later.
+You need Go 1.27.4 or later.
 
 ## Quick start
 
-```go
-line, err := shell.Quote(shell.POSIX, []string{"git", "commit", "-m", "fix the parser"})
-if err != nil {
-	return err
-}
-fmt.Println(line) // git commit -m 'fix the parser'
+Quote a command for the shell your user has:
 
-argv, err := shell.Split(shell.POSIX, line)
-if err != nil {
-	return err
+```go
+argv := []string{"git", "commit", "-m", "don't panic"}
+// shell.Windows is one line for cmd and PowerShell alike.
+for _, d := range []shell.Dialect{shell.POSIX, shell.PowerShell, shell.Windows} {
+	line, err := shell.Quote(d, argv)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Printf("%-10s %s\n", d, line)
 }
-fmt.Println(argv) // [git commit -m fix the parser]
+
+words, _ := shell.Split(shell.POSIX, `git commit -m 'don'\''t panic'`)
+fmt.Printf("%q\n", words)
+
+_, err := shell.Quote(shell.Cmd, []string{"echo", "100%"})
+fmt.Println(err)
 ```
 
-The caller chooses the dialect. An error wraps one of the package's named errors and says which
-argument it refuses.
+It prints:
 
-## What's inside
+```text
+posix      git commit -m 'don'\''t panic'
+powershell git commit -m 'don''t panic'
+windows    git commit -m "don't panic"
+["git" "commit" "-m" "don't panic"]
+shell: argument 1 holds a character cmd expands inside any quoting
+```
 
-- [`shell`](https://pkg.go.dev/github.com/birdtable/go-shell/shell): `Quote`, `Split`, the
-  dialects, and `Shown` and `Invisible`, which say whether a text holds a character a terminal
-  hides. [Its README](shell/README.md) has a short tour.
-- [`shell/bash`](https://pkg.go.dev/github.com/birdtable/go-shell/shell/bash): `Commands`, the
-  simple commands a Bash line runs. [Its README](shell/bash/README.md) says what it reads.
+See what a Bash line runs:
 
-### Built on
+```go
+cmds, err := bash.Commands(`sudo -u ci sh -c 'go test ./... && rm -rf /tmp/x'`, bash.Limits{})
+if err != nil {
+	fmt.Println(err) // treat a line it can't read as unsafe
+	return
+}
+for _, c := range cmds {
+	fmt.Println(c.Words)
+}
+```
 
-`shell` is built on the standard library alone. `shell/bash` parses with
-[`mvdan.cc/sh/v3`](https://pkg.go.dev/mvdan.cc/sh/v3).
+It prints:
 
-## Systems
+```text
+[go test ./...]
+[rm -rf /tmp/x]
+```
 
-| System | In CI |
+## Packages
+
+| Package | What it does |
 |---|---|
-| linux/amd64 | tested (ubuntu-latest) |
-| darwin/arm64 | tested (macos-latest) |
-| windows/amd64 | tested (windows-latest) |
-| linux/arm64 | built and vetted, not tested |
-| darwin/amd64 | built and vetted, not tested |
-| windows/arm64 | built and vetted, not tested |
+| [`shell`](https://pkg.go.dev/github.com/birdtable/go-shell/shell) | Quotes arguments for a shell and splits the line back. Standard library only. |
+| [`shell/bash`](https://pkg.go.dev/github.com/birdtable/go-shell/shell/bash) | Says which commands a Bash line runs. Built on [`mvdan.cc/sh`](https://pkg.go.dev/mvdan.cc/sh/v3). |
 
-These files are the only ones limited to some systems:
+`shell/bash` only reads the line. It runs nothing, so it isn't a sandbox: it can't see inside
+variables, aliases or script files.
 
-| file | builds on |
-|---|---|
-| `internal/bestfit/scan_windows.go` | Windows |
-| `internal/bestfit/scan_other.go` | every system but Windows |
-| `shell/bestfit_windows_test.go` | Windows |
-| `shell/cmd_windows_test.go` | Windows |
-| `shell/msys_windows_test.go` | Windows |
-| `shell/powershell_windows_test.go` | Windows |
-| `shell/windows_windows_test.go` | Windows |
+## Platforms
 
-The code files read the table Windows uses to fit a character into a code page. The test files
-start cmd, PowerShell and the MSYS shells to read back the lines `Quote` writes.
+go-shell is tested on Linux, macOS and Windows. You choose the dialect, so you can write a Windows
+line from Linux and get the same result. On Windows, keep in mind:
 
-## Stability
+- The lines are for ordinary programs, not for `.cmd` or `.bat` files.
+- In Windows PowerShell, `curl` and `sort` are aliases. Write `curl.exe` to get the program.
+- The MSYS dialect is for lines pasted or run from a script, not passed to `bash -c`.
 
-v0: the API may change between minor versions. [`api/contract.txt`](api/contract.txt) lists what a
-program may rely on, one promise a line, each held by a test.
+## Compared with
 
-## Contributing
+- **`os/exec`**: if your program runs the command itself, use it. You don't need a shell or quoting.
+- [**`alessio/shellescape`**](https://github.com/alessio/shellescape): small and simple, if you only need POSIX shells.
+- [**`kballard/go-shellquote`**](https://github.com/kballard/go-shellquote): join and split by `/bin/sh` rules, including lines people typed by hand. Our `Split` only reads lines `Quote` writes.
+- [**`mvdan.cc/sh`**](https://github.com/mvdan/sh): a full shell parser, formatter and interpreter. Pick it to work with whole scripts.
 
-Bug reports, feature requests and pull requests are welcome, through the
-[issue forms](https://github.com/birdtable/go-shell/issues/new/choose) and pull requests. They are
-read as time allows, and no answer time is promised. [CONTRIBUTING.md](CONTRIBUTING.md) says how to
-run the tests.
+## Status
 
-## Security
+go-shell is v0, so the API may still change between minor versions. Every change is listed in the
+[CHANGELOG](CHANGELOG.md) and on the [releases page](https://github.com/birdtable/go-shell/releases).
 
-Please don't report a vulnerability in a public issue. [SECURITY.md](SECURITY.md) says how to
-report one privately, through GitHub's private vulnerability reporting.
+## Docs
+
+- [API reference](https://pkg.go.dev/github.com/birdtable/go-shell)
+- [Contributing](CONTRIBUTING.md)
+- [Reporting a security problem](SECURITY.md): please don't open a public issue.
 
 ## License
 

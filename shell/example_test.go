@@ -31,3 +31,28 @@ func ExampleDialects() {
 	// windows
 	// msys
 }
+
+func Example() {
+	argv := []string{"git", "commit", "-m", "don't panic"}
+	// shell.Windows is one line for cmd and PowerShell alike.
+	for _, d := range []shell.Dialect{shell.POSIX, shell.PowerShell, shell.Windows} {
+		line, err := shell.Quote(d, argv)
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		fmt.Printf("%-10s %s\n", d, line)
+	}
+
+	words, _ := shell.Split(shell.POSIX, `git commit -m 'don'\''t panic'`)
+	fmt.Printf("%q\n", words)
+
+	_, err := shell.Quote(shell.Cmd, []string{"echo", "100%"})
+	fmt.Println(err)
+	// Output:
+	// posix      git commit -m 'don'\''t panic'
+	// powershell git commit -m 'don''t panic'
+	// windows    git commit -m "don't panic"
+	// ["git" "commit" "-m" "don't panic"]
+	// shell: argument 1 holds a character cmd expands inside any quoting
+}
