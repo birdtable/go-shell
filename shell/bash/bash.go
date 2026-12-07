@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"path"
+	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -52,6 +53,38 @@ type Limits struct {
 type word struct {
 	text    string
 	literal bool
+	// expanded are the parts of text that stand for what a shell expands, in order.
+	expanded []span
+}
+
+// span is the bytes of a text from start up to end.
+type span struct{ start, end int }
+
+// script is a text a shell reads. Its expanded parts are what the shell around it expands before
+// this one reads it, so a word read from one of them is not literal.
+type script struct {
+	text     string
+	expanded []span
+}
+
+// holds says whether n, read from s, holds any of what the shell around s expands.
+func (s script) holds(n syntax.Node) bool {
+	start, end := int(n.Pos().Offset()), int(n.End().Offset())
+	i, _ := slices.BinarySearchFunc(s.expanded, start, func(e span, at int) int {
+		if e.end <= at {
+			return -1
+		}
+		return 1
+	})
+	return i < len(s.expanded) && s.expanded[i].start < end
+}
+
+// whole is w with all of its text taken as expanded, if any of it is.
+func (w word) whole() word {
+	if len(w.expanded) > 0 {
+		w.expanded = []span{{0, len(w.text)}}
+	}
+	return w
 }
 
 // reader holds what one call of Commands has left to spend and has found.
@@ -87,7 +120,7 @@ func Commands(line string, l Limits) ([]Command, error) {
 	if l.Bytes <= math.MaxInt/(r.depth+1) {
 		r.budget = l.Bytes * (r.depth + 1)
 	}
-	if err := r.read(line, 0); err != nil {
+	if err := r.read(script{text: line}, 0); err != nil {
 		return nil, err
 	}
 	return r.out, nil
@@ -102,15 +135,15 @@ func (r *reader) spend(n int) error {
 	return nil
 }
 
-// read adds the commands of script, which is depth scripts inside the line.
-func (r *reader) read(script string, depth int) error {
+// read adds the commands of s, which is depth scripts inside the line.
+func (r *reader) read(s script, depth int) error {
 	if depth > r.depth {
 		return fmt.Errorf("%w: its scripts are nested more than %d deep", ErrUnparsed, r.depth)
 	}
-	if err := r.spend(len(script)); err != nil {
+	if err := r.spend(len(s.text)); err != nil {
 		return err
 	}
-	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(script), "")
+	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(s.text), "")
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUnparsed, err)
 	}
@@ -126,17 +159,17 @@ func (r *reader) read(script string, depth int) error {
 				timed[n.Stmt.Cmd] = true
 			}
 		case *syntax.CallExpr:
-			err = r.call(script, n, timed[n], depth)
+			err = r.call(s, n, timed[n], depth)
 		case *syntax.DeclClause:
-			err = r.declaration(script, n)
+			err = r.declaration(s, n)
 		}
 		return err == nil
 	})
 	return err
 }
 
-// call adds what one simple command of script runs.
-func (r *reader) call(script string, c *syntax.CallExpr, timed bool, depth int) error {
+// call adds what one simple command of s runs.
+func (r *reader) call(s script, c *syntax.CallExpr, timed bool, depth int) error {
 	if len(c.Args) == 0 {
 		return nil
 	}
@@ -145,7 +178,7 @@ func (r *reader) call(script string, c *syntax.CallExpr, timed bool, depth int) 
 		words = append(words, word{text: "time", literal: true})
 	}
 	for _, a := range c.Args {
-		w, err := unquote(script, a)
+		w, err := unquote(s, a)
 		if err != nil {
 			return err
 		}
@@ -173,7 +206,7 @@ func (r *reader) add(words []word) {
 
 // scriptOf is the script the command words hands to a shell to read: that of sh -c and its like
 // (busybox sh -c too), the words of eval joined by one space, or the action of trap.
-func scriptOf(words []word) (string, bool) {
+func scriptOf(words []word) (script, bool) {
 	switch path.Base(words[0].text) {
 	case "sh", "bash", "zsh", "dash", "ksh", "rbash", "ash", "mksh":
 		return dashC(words[1:])
@@ -192,26 +225,41 @@ func scriptOf(words []word) (string, bool) {
 			rest = rest[1:]
 		}
 		if len(rest) < 2 || rest[0].text == "-" {
-			return "", false
+			return script{}, false
 		}
-		return rest[0].text, true
+		return rest[0].script(), true
 	case "eval":
 		rest := words[1:]
 		if len(rest) > 0 && rest[0].text == "--" {
 			rest = rest[1:]
 		}
-		texts := make([]string, len(rest))
-		for i, w := range rest {
-			texts[i] = w.text
-		}
-		return strings.Join(texts, " "), len(rest) > 0
+		return joined(rest), len(rest) > 0
 	}
-	return "", false
+	return script{}, false
+}
+
+// script is w as the text a shell reads.
+func (w word) script() script { return script{text: w.text, expanded: w.expanded} }
+
+// joined is the script eval makes of words: their texts with one space between them.
+func joined(words []word) script {
+	var b strings.Builder
+	var expanded []span
+	for i, w := range words {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		for _, e := range w.expanded {
+			expanded = append(expanded, span{b.Len() + e.start, b.Len() + e.end})
+		}
+		b.WriteString(w.text)
+	}
+	return script{text: b.String(), expanded: expanded}
 }
 
 // dashC is the script among a shell's arguments: the first word after its option words, when one of
 // those is a cluster of short options that holds c.
-func dashC(args []word) (string, bool) {
+func dashC(args []word) (script, bool) {
 	command := false
 	i := 0
 	for i < len(args) {
@@ -235,7 +283,7 @@ func dashC(args []word) (string, bool) {
 		i += strings.Count(a, "o") + strings.Count(a, "O")
 	}
 	if !command || i >= len(args) {
-		return "", false
+		return script{}, false
 	}
-	return args[i].text, true
+	return args[i].script(), true
 }

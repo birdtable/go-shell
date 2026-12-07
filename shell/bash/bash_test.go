@@ -122,6 +122,11 @@ func TestCommandsRemovesQuotesAndMarksExpansions(t *testing.T) {
 		{`local A="$b"`, []string{"local", "A=$b"}, false},
 		{`readonly A=(1 2)`, []string{"readonly", "A=(1 2)"}, false},
 		{`env -S 'a ${B} c'`, []string{"a", "${B}", "c"}, false},
+		{`sh -c "echo '$x'"`, []string{"echo", "$x"}, false},
+		{`eval echo "'$x'"`, []string{"echo", "$x"}, false},
+		{`trap "echo '$x'" EXIT`, []string{"echo", "$x"}, false},
+		{`sh -c "sh -c \"echo '$x'\""`, []string{"echo", "$x"}, false},
+		{`env sh -c "export A='$x'"`, []string{"export", "A=$x"}, false},
 	} {
 		cmds, err := bash.Commands(c.line, bash.Limits{})
 		if err != nil || len(cmds) != 1 || !slices.Equal(cmds[0].Words, c.want) || cmds[0].Literal != c.literal {

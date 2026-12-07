@@ -8,14 +8,15 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// source is the text of script that n was read from.
-func source(script string, n syntax.Node) string {
-	return script[n.Pos().Offset():n.End().Offset()]
+// source is the text of s that n was read from.
+func source(s script, n syntax.Node) string {
+	return s.text[n.Pos().Offset():n.End().Offset()]
 }
 
-// unquote is w, a word of script, with its quotes removed and each expansion left as written.
-func unquote(script string, w *syntax.Word) (word, error) {
+// unquote is w, a word of s, with its quotes removed and each expansion left as written.
+func unquote(s script, w *syntax.Word) (word, error) {
 	literal := true
+	var expanded []span
 	var found scan
 	var b strings.Builder
 	for i, part := range w.Parts {
@@ -29,20 +30,30 @@ func unquote(script string, w *syntax.Word) (word, error) {
 			text, err = quoted(p)
 			found.before = 0
 		case *syntax.DblQuoted:
-			var plain bool
-			text, plain, err = double(script, p)
-			literal = literal && plain
+			var inside []span
+			text, inside, err = double(s, p)
+			literal = literal && len(inside) == 0
+			for _, e := range inside {
+				expanded = append(expanded, span{b.Len() + e.start, b.Len() + e.end})
+			}
 			found.before = 0
 		default:
-			text = source(script, p)
+			text = source(s, p)
 			literal = false
+			expanded = append(expanded, span{b.Len(), b.Len() + len(text)})
 		}
 		if err != nil {
 			return word{}, err
 		}
 		b.WriteString(text)
 	}
-	return word{text: b.String(), literal: literal && !found.expands}, nil
+	out := word{text: b.String(), literal: literal && !found.expands, expanded: expanded}
+	// Quote removal moves the bytes, so a word that holds any of what the shell around s expands is
+	// taken as expanded from end to end.
+	if s.holds(w) {
+		out.literal, out.expanded = false, []span{{0, len(out.text)}}
+	}
+	return out, nil
 }
 
 // scan follows the unquoted characters of one word, across its parts, for what the shell expands: a
@@ -107,31 +118,32 @@ func quoted(p syntax.WordPart) (string, error) {
 	return text, nil
 }
 
-// double is a double-quoted part of script with its quotes removed, and whether it holds no
-// expansion.
-func double(script string, d *syntax.DblQuoted) (string, bool, error) {
+// double is a double-quoted part of s with its quotes removed, and where its expansions stand in
+// that text.
+func double(s script, d *syntax.DblQuoted) (string, []span, error) {
 	var b strings.Builder
-	literal := true
+	var expanded []span
 	for _, part := range d.Parts {
 		if _, ok := part.(*syntax.Lit); !ok {
-			b.WriteString(source(script, part))
-			literal = false
+			text := source(s, part)
+			expanded = append(expanded, span{b.Len(), b.Len() + len(text)})
+			b.WriteString(text)
 			continue
 		}
 		text, err := quoted(&syntax.DblQuoted{Parts: []syntax.WordPart{part}})
 		if err != nil {
-			return "", false, err
+			return "", nil, err
 		}
 		b.WriteString(text)
 	}
-	return b.String(), literal, nil
+	return b.String(), expanded, nil
 }
 
-// declaration adds a declare, export, local, readonly, typeset or nameref command of script.
-func (r *reader) declaration(script string, d *syntax.DeclClause) error {
+// declaration adds a declare, export, local, readonly, typeset or nameref command of s.
+func (r *reader) declaration(s script, d *syntax.DeclClause) error {
 	words := []word{{text: d.Variant.Value, literal: true}}
 	for _, a := range d.Args {
-		w, err := assignment(script, a)
+		w, err := assignment(s, a)
 		if err != nil {
 			return err
 		}
@@ -142,14 +154,14 @@ func (r *reader) declaration(script string, d *syntax.DeclClause) error {
 }
 
 // assignment is one argument of a declaration: an option or a name, or a name with its value.
-func assignment(script string, a *syntax.Assign) (word, error) {
+func assignment(s script, a *syntax.Assign) (word, error) {
 	switch {
 	case a.Array != nil || a.Index != nil:
-		return word{text: source(script, a)}, nil
+		return word{text: source(s, a)}, nil
 	case a.Name == nil:
-		return unquote(script, a.Value)
+		return unquote(s, a.Value)
 	case a.Naked:
-		return word{text: a.Name.Value, literal: true}, nil
+		return word{text: a.Name.Value, literal: !s.holds(a)}, nil
 	}
 	op := "="
 	if a.Append {
@@ -158,9 +170,9 @@ func assignment(script string, a *syntax.Assign) (word, error) {
 	value := word{literal: true}
 	if a.Value != nil {
 		var err error
-		if value, err = unquote(script, a.Value); err != nil {
+		if value, err = unquote(s, a.Value); err != nil {
 			return word{}, err
 		}
 	}
-	return word{text: a.Name.Value + op + value.text, literal: value.literal}, nil
+	return word{text: a.Name.Value + op + value.text, literal: value.literal && !s.holds(a)}, nil
 }

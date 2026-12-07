@@ -158,7 +158,7 @@ func (w wrapper) option(name string, words []word, i int) (option, error) {
 		o := option{split: key == "split-string" && name == "env", next: i + 1}
 		switch {
 		case joined:
-			o.value = word{text: value, literal: words[i].literal}
+			o.value = word{text: value, literal: words[i].literal, expanded: words[i].expanded}.whole()
 		case valued && i+1 < len(words):
 			o.value, o.next = words[i+1], i+2
 		}
@@ -170,7 +170,7 @@ func (w wrapper) option(name string, words []word, i int) (option, error) {
 			o := option{split: c == 'S' && name == "env", next: i + 1}
 			switch {
 			case j+1 < len(a):
-				o.value = word{text: a[j+1:], literal: words[i].literal}
+				o.value = word{text: a[j+1:], literal: words[i].literal, expanded: words[i].expanded}.whole()
 			case i+1 < len(words):
 				o.value, o.next = words[i+1], i+2
 			}
