@@ -111,8 +111,8 @@ type reader struct {
 // their commands take the place of that command.
 //
 // So are the heredoc or here-string that such a shell reads as its script: one with no -c that has
-// no operand, has -s, or has /dev/stdin, /dev/fd/0 or - as its first operand. Any other literal
-// operand is a script file, and the standard input is data. A first operand that is not literal may
+// no operand, has -s, or has as its first operand -, /dev/stdin, /dev/fd/0, /proc/self/fd/0 or
+// /proc/thread-self/fd/0. Any other literal operand is a script file, and the standard input is data. A first operand that is not literal may
 // be empty, an option or the name of standard input: the shell is given as its own words, and the
 // body is read too, its commands not literal.
 //
@@ -338,7 +338,7 @@ func readsInput(words []word) (reads, may bool) {
 		return true, false
 	}
 	switch args[i].text {
-	case "/dev/stdin", "/dev/fd/0", "-":
+	case "-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0", "/proc/thread-self/fd/0":
 		return true, false
 	}
 	return false, false
