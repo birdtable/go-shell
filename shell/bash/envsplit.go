@@ -56,6 +56,12 @@ func splitString(value word) ([]word, error) {
 		return nil, fmt.Errorf("%w: env -S has a quote that is not closed", ErrUnparsed)
 	}
 	p.end()
+	// Which word an expansion of value ends up in is not followed: each is taken as expanded.
+	if len(value.expanded) > 0 {
+		for i := range p.out {
+			p.out[i].expanded = []span{{0, len(p.out[i].text)}}
+		}
+	}
 	return p.out, nil
 }
 
@@ -69,7 +75,12 @@ func (p *splitter) end() {
 	if !p.open {
 		return
 	}
-	p.out = append(p.out, word{text: p.b.String(), literal: p.literal && !p.expands})
+	w := word{text: p.b.String(), literal: p.literal && !p.expands}
+	// Where in the word a variable's value goes is not followed: all of it is taken as expanded.
+	if p.expands {
+		w.expanded = []span{{0, len(w.text)}}
+	}
+	p.out = append(p.out, w)
 	p.b.Reset()
 	p.open, p.expands = false, false
 }

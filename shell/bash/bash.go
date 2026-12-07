@@ -2,7 +2,11 @@
 //
 // It reads syntax and runs nothing: it expands no variable, starts no program and looks at no file. So
 // it cannot see what a variable, an alias or a script file holds, or what a program does with the text
-// it is given: a heredoc's body, a quoted string and a line piped into a shell are data.
+// it is given: a quoted string and a heredoc's body are data, unless a shell reads them as its script.
+//
+// A shell whose script comes from anywhere else, a pipe, a file, another descriptor or the terminal,
+// is given as its own words. A caller that guards a command treats such a bare shell as one that may
+// run anything, and so a shell with an operand or an option word that is not literal.
 package bash
 
 import (
@@ -10,6 +14,7 @@ import (
 	"fmt"
 	"math"
 	"path"
+	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -41,7 +46,8 @@ type Command struct {
 
 // Limits bound what Commands reads. The zero value is the default of each.
 type Limits struct {
-	// Depth is how many times a script may hold a further script for sh -c or eval; 0 or less means 8.
+	// Depth is how many times a script may hold a further script, for sh -c or eval or in a shell's
+	// heredoc; 0 or less means 8.
 	Depth int
 	// Bytes is the longest line read; 0 or less means 256 KiB. All the scripts read for one line,
 	// the line among them, are held to Bytes times one more than Depth.
@@ -52,6 +58,38 @@ type Limits struct {
 type word struct {
 	text    string
 	literal bool
+	// expanded are the parts of text that stand for what a shell expands, in order.
+	expanded []span
+}
+
+// span is the bytes of a text from start up to end.
+type span struct{ start, end int }
+
+// script is a text a shell reads. Its expanded parts are what the shell around it expands before
+// this one reads it, so a word read from one of them is not literal.
+type script struct {
+	text     string
+	expanded []span
+}
+
+// holds says whether n, read from s, holds any of what the shell around s expands.
+func (s script) holds(n syntax.Node) bool {
+	start, end := int(n.Pos().Offset()), int(n.End().Offset())
+	i, _ := slices.BinarySearchFunc(s.expanded, start, func(e span, at int) int {
+		if e.end <= at {
+			return -1
+		}
+		return 1
+	})
+	return i < len(s.expanded) && s.expanded[i].start < end
+}
+
+// whole is w with all of its text taken as expanded, if any of it is.
+func (w word) whole() word {
+	if len(w.expanded) > 0 {
+		w.expanded = []span{{0, len(w.text)}}
+	}
+	return w
 }
 
 // reader holds what one call of Commands has left to spend and has found.
@@ -70,7 +108,23 @@ type reader struct {
 // nice, timeout, sudo and doas, each known by its base name, with their options. A wrapper with no
 // command after it is given as written. The script of sh, bash, zsh, dash, ksh, rbash, ash or mksh
 // (or busybox sh) with -c, the words of eval, and the action of trap, are read as Bash in turn, and
-// their commands take the place of that command. Any other shell is given as its own words.
+// their commands take the place of that command.
+//
+// So are the heredoc or here-string that such a shell reads as its script: one with no -c that has
+// no operand, has -s, or has as its first operand /dev/stdin, /dev/fd/0, /proc/self/fd/0 or
+// /proc/thread-self/fd/0. A - or -- ends the options, so a - after one is a file of that name. Any
+// other literal operand is a script file, and the standard input is data. A first operand that is not literal may
+// be empty, an option or the name of standard input: the shell is given as its own words, and the
+// body is read too, its commands not literal.
+//
+// An option word, or a word an option takes, that is not literal may expand to other options, -c
+// among them, and a long option it does not know may take the next word. Such a shell is given as its
+// own words and no -c script of it is read; its heredoc is read as behind such an operand.
+//
+// The heredoc is the last redirect of the command's standard input, and a redirect on a group or a
+// loop around the command is not followed. When its delimiter is not quoted the shell expands the
+// body first, and a word that holds an expansion is not literal. Any other shell is given as its own
+// words.
 //
 // A line it cannot read is ErrUnparsed, and no command is returned with it.
 func Commands(line string, l Limits) ([]Command, error) {
@@ -87,7 +141,7 @@ func Commands(line string, l Limits) ([]Command, error) {
 	if l.Bytes <= math.MaxInt/(r.depth+1) {
 		r.budget = l.Bytes * (r.depth + 1)
 	}
-	if err := r.read(line, 0); err != nil {
+	if err := r.read(script{text: line}, 0); err != nil {
 		return nil, err
 	}
 	return r.out, nil
@@ -102,41 +156,47 @@ func (r *reader) spend(n int) error {
 	return nil
 }
 
-// read adds the commands of script, which is depth scripts inside the line.
-func (r *reader) read(script string, depth int) error {
+// read adds the commands of s, which is depth scripts inside the line.
+func (r *reader) read(s script, depth int) error {
 	if depth > r.depth {
 		return fmt.Errorf("%w: its scripts are nested more than %d deep", ErrUnparsed, r.depth)
 	}
-	if err := r.spend(len(script)); err != nil {
+	if err := r.spend(len(s.text)); err != nil {
 		return err
 	}
-	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(script), "")
+	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(s.text), "")
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUnparsed, err)
 	}
 	// timed are the calls that follow the shell's own time word.
 	timed := map[syntax.Command]bool{}
+	// fed are the heredocs and here-strings that commands read.
+	fed := map[syntax.Command]*syntax.Redirect{}
 	syntax.Walk(file, func(n syntax.Node) bool {
 		if err != nil {
 			return false
 		}
 		switch n := n.(type) {
+		case *syntax.Stmt:
+			if h := input(n.Redirs); h != nil {
+				fed[n.Cmd] = h
+			}
 		case *syntax.TimeClause:
 			if n.Stmt != nil {
 				timed[n.Stmt.Cmd] = true
 			}
 		case *syntax.CallExpr:
-			err = r.call(script, n, timed[n], depth)
+			err = r.call(s, n, timed[n], fed[n], depth)
 		case *syntax.DeclClause:
-			err = r.declaration(script, n)
+			err = r.declaration(s, n)
 		}
 		return err == nil
 	})
 	return err
 }
 
-// call adds what one simple command of script runs.
-func (r *reader) call(script string, c *syntax.CallExpr, timed bool, depth int) error {
+// call adds what one simple command of s runs.
+func (r *reader) call(s script, c *syntax.CallExpr, timed bool, fed *syntax.Redirect, depth int) error {
 	if len(c.Args) == 0 {
 		return nil
 	}
@@ -145,7 +205,7 @@ func (r *reader) call(script string, c *syntax.CallExpr, timed bool, depth int) 
 		words = append(words, word{text: "time", literal: true})
 	}
 	for _, a := range c.Args {
-		w, err := unquote(script, a)
+		w, err := unquote(s, a)
 		if err != nil {
 			return err
 		}
@@ -158,7 +218,32 @@ func (r *reader) call(script string, c *syntax.CallExpr, timed bool, depth int) 
 	if inner, ok := scriptOf(words); ok {
 		return r.read(inner, depth+1)
 	}
+	if fed != nil {
+		if reads, may := readsInput(words); reads || may {
+			return r.fed(s, words, fed, may, depth)
+		}
+	}
 	r.add(words)
+	return nil
+}
+
+// fed adds what the shell words runs from the heredoc or here-string h. When it only may read h, the
+// shell is added too and no command of h is literal.
+func (r *reader) fed(s script, words []word, h *syntax.Redirect, may bool, depth int) error {
+	inner, err := feed(s, h)
+	if err != nil {
+		return err
+	}
+	if may {
+		r.add(words)
+	}
+	first := len(r.out)
+	if err := r.read(inner, depth+1); err != nil {
+		return err
+	}
+	for i := first; may && i < len(r.out); i++ {
+		r.out[i].Literal = false
+	}
 	return nil
 }
 
@@ -173,17 +258,11 @@ func (r *reader) add(words []word) {
 
 // scriptOf is the script the command words hands to a shell to read: that of sh -c and its like
 // (busybox sh -c too), the words of eval joined by one space, or the action of trap.
-func scriptOf(words []word) (string, bool) {
+func scriptOf(words []word) (script, bool) {
+	if args, ok := shellArgs(words); ok {
+		return dashC(args)
+	}
 	switch path.Base(words[0].text) {
-	case "sh", "bash", "zsh", "dash", "ksh", "rbash", "ash", "mksh":
-		return dashC(words[1:])
-	case "busybox":
-		if len(words) > 1 {
-			switch path.Base(words[1].text) {
-			case "sh", "ash", "bash":
-				return dashC(words[2:])
-			}
-		}
 	case "trap":
 		// trap [--] action sigspec...: a lone word runs nothing, nor does a lone -. Any other first word is
 		// the action, one that starts with a dash too: zsh's trap has no options, so -x; git push runs there.
@@ -192,50 +271,143 @@ func scriptOf(words []word) (string, bool) {
 			rest = rest[1:]
 		}
 		if len(rest) < 2 || rest[0].text == "-" {
-			return "", false
+			return script{}, false
 		}
-		return rest[0].text, true
+		return rest[0].script(), true
 	case "eval":
 		rest := words[1:]
 		if len(rest) > 0 && rest[0].text == "--" {
 			rest = rest[1:]
 		}
-		texts := make([]string, len(rest))
-		for i, w := range rest {
-			texts[i] = w.text
-		}
-		return strings.Join(texts, " "), len(rest) > 0
+		return joined(rest), len(rest) > 0
 	}
-	return "", false
+	return script{}, false
+}
+
+// script is w as the text a shell reads.
+func (w word) script() script { return script{text: w.text, expanded: w.expanded} }
+
+// joined is the script eval makes of words: their texts with one space between them.
+func joined(words []word) script {
+	var b strings.Builder
+	var expanded []span
+	for i, w := range words {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		for _, e := range w.expanded {
+			expanded = append(expanded, span{b.Len() + e.start, b.Len() + e.end})
+		}
+		b.WriteString(w.text)
+	}
+	return script{text: b.String(), expanded: expanded}
+}
+
+// shellArgs are the arguments of the shell words runs, if it runs one.
+func shellArgs(words []word) ([]word, bool) {
+	switch path.Base(words[0].text) {
+	case "sh", "bash", "zsh", "dash", "ksh", "rbash", "ash", "mksh":
+		return words[1:], true
+	case "busybox":
+		if len(words) > 1 {
+			switch path.Base(words[1].text) {
+			case "sh", "ash", "bash":
+				return words[2:], true
+			}
+		}
+	}
+	return nil, false
+}
+
+// readsInput says whether words is a shell that reads its standard input as its script, or only may:
+// one with no -c reads it that has -s, no operand or one that names standard input, and may read it
+// when its options or its first operand are not literal.
+func readsInput(words []word) (reads, may bool) {
+	args, ok := shellArgs(words)
+	if !ok {
+		return false, false
+	}
+	o := options(args)
+	i := o.operand
+	switch {
+	// After -- or - an operand is no option, so with -s it changes nothing.
+	case !o.sure || (i < len(args) && !args[i].literal && (!o.stdin || !o.ended)):
+		return false, true
+	case o.command:
+		return false, false
+	case o.stdin || i >= len(args):
+		return true, false
+	}
+	switch args[i].text {
+	case "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0", "/proc/thread-self/fd/0":
+		return true, false
+	}
+	return false, false
 }
 
 // dashC is the script among a shell's arguments: the first word after its option words, when one of
-// those is a cluster of short options that holds c.
-func dashC(args []word) (string, bool) {
-	command := false
+// those is a cluster of short options that holds c and all of them are literal.
+func dashC(args []word) (script, bool) {
+	o := options(args)
+	if !o.sure || !o.command || o.operand >= len(args) {
+		return script{}, false
+	}
+	return args[o.operand].script(), true
+}
+
+// shellOptions is what a shell's option words say.
+type shellOptions struct {
+	// command and stdin are true when a cluster of short options holds c or s, and ended when -- or -
+	// closed the options.
+	command, stdin, ended bool
+	// sure is false when an option word, or a word an option takes, is not literal, and for a long
+	// option that is not known.
+	sure bool
+	// operand is the index of the first operand, len(args) or more when there is none.
+	operand int
+}
+
+// options reads a shell's option words.
+func options(args []word) shellOptions {
+	o := shellOptions{sure: true}
 	i := 0
 	for i < len(args) {
 		a := args[i].text
 		if a == "--" || a == "-" {
+			o.ended = true
 			i++
 			break
 		}
 		if len(a) < 2 || (a[0] != '-' && a[0] != '+') {
 			break
 		}
-		i++
-		if strings.HasPrefix(a, "--") {
-			if a == "--rcfile" || a == "--init-file" {
-				i++
-			}
-			continue
+		next := i + 1 + o.option(a)
+		for ; i < next && i < len(args); i++ {
+			o.sure = o.sure && args[i].literal
 		}
-		command = command || (a[0] == '-' && strings.Contains(a, "c"))
-		// Each o and O takes a word of its own: the option's name.
-		i += strings.Count(a, "o") + strings.Count(a, "O")
+		i = next
 	}
-	if !command || i >= len(args) {
-		return "", false
+	o.operand = i
+	return o
+}
+
+// option reads the option word a into o, and says how many of the words after it a takes.
+func (o *shellOptions) option(a string) int {
+	if strings.HasPrefix(a, "--") {
+		switch a {
+		// bash's two that take a word, and zsh's.
+		case "--rcfile", "--init-file", "--emulate":
+			return 1
+		case "--debug", "--debugger", "--dump-po-strings", "--dump-strings", "--help", "--login",
+			"--noediting", "--noprofile", "--norc", "--posix", "--pretty-print", "--restricted",
+			"--verbose", "--version":
+		default:
+			o.sure = false
+		}
+		return 0
 	}
-	return args[i].text, true
+	o.command = o.command || (a[0] == '-' && strings.Contains(a, "c"))
+	o.stdin = o.stdin || (a[0] == '-' && strings.Contains(a, "s"))
+	// Each o and O takes a word of its own: the option's name.
+	return strings.Count(a, "o") + strings.Count(a, "O")
 }

@@ -3,6 +3,7 @@ package bash_test
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -122,6 +123,15 @@ func TestCommandsRemovesQuotesAndMarksExpansions(t *testing.T) {
 		{`local A="$b"`, []string{"local", "A=$b"}, false},
 		{`readonly A=(1 2)`, []string{"readonly", "A=(1 2)"}, false},
 		{`env -S 'a ${B} c'`, []string{"a", "${B}", "c"}, false},
+		{`sh -c "echo '$x'"`, []string{"echo", "$x"}, false},
+		{`eval echo "'$x'"`, []string{"echo", "$x"}, false},
+		{`trap "echo '$x'" EXIT`, []string{"echo", "$x"}, false},
+		{`sh -c "sh -c \"echo '$x'\""`, []string{"echo", "$x"}, false},
+		{`env sh -c "export A='$x'"`, []string{"export", "A=$x"}, false},
+		{`env -S "eval 'echo \\'$x\\''"`, []string{"echo", "$x"}, false},
+		{`env -S"eval 'echo \\'$x\\''"`, []string{"echo", "$x"}, false},
+		{`env --split-string="eval 'echo \\'$x\\''"`, []string{"echo", "$x"}, false},
+		{`env -S "sh -c \"echo '\${x}'\""`, []string{"echo", "${x}"}, false},
 	} {
 		cmds, err := bash.Commands(c.line, bash.Limits{})
 		if err != nil || len(cmds) != 1 || !slices.Equal(cmds[0].Words, c.want) || cmds[0].Literal != c.literal {
@@ -237,16 +247,118 @@ func TestCommandsReadsTheScriptOfAShellAndOfEval(t *testing.T) {
 	}
 	// None of these hands a script over.
 	for line, want := range map[string]string{
-		"bash script.sh -c":  "bash|script.sh|-c",
-		"bash -c":            "bash|-c",
-		"sh -e 'git push'":   "sh|-e|git push",
-		"bash +c 'git push'": "bash|+c|git push",
-		"bash -- -c":         "bash|--|-c",
-		"eval":               "eval",
-		"echo bash -c git":   "echo|bash|-c|git",
+		"bash -o $x -c 'echo hi'":       "bash|-o|$x|-c|echo hi",
+		"zsh --emulate -c 'echo ok'":    "zsh|--emulate|-c|echo ok",
+		"bash --unknown -c 'echo ok'":   "bash|--unknown|-c|echo ok",
+		"bash --rcfile $x -c 'echo hi'": "bash|--rcfile|$x|-c|echo hi",
+		"bash script.sh -c":             "bash|script.sh|-c",
+		"bash -c":                       "bash|-c",
+		"sh -e 'git push'":              "sh|-e|git push",
+		"bash +c 'git push'":            "bash|+c|git push",
+		"bash -- -c":                    "bash|--|-c",
+		"eval":                          "eval",
+		"echo bash -c git":              "echo|bash|-c|git",
 	} {
 		if got := read(t, line, bash.Limits{}); !slices.Equal(got, []string{want}) {
 			t.Errorf("%q: %q, want %q", line, got, want)
+		}
+	}
+}
+
+// What it costs when this fails: a command a shell reads from a heredoc or a here-string passes a
+// guard, or a guard refuses text that no shell runs.
+func TestCommandsReadsTheHeredocAShellRuns(t *testing.T) {
+	t.Parallel()
+	for _, line := range []string{
+		"bash <<'EOF'\ngit push\nEOF",
+		"bash <<EOF\ngit push\nEOF",
+		"bash <<\\EOF\ngit push\nEOF",
+		"sh -s arg <<EOF\ngit push\nEOF",
+		"bash -es -- -c <<EOF\ngit push\nEOF",
+		"bash - <<EOF\ngit push\nEOF",
+		"bash -o pipefail <<EOF\ngit push\nEOF",
+		"zsh <<<'git push'",
+		"sh /proc/thread-self/fd/0 <<EOF\ngit push\nEOF",
+		"dash 0<<<'git push'",
+		"busybox sh <<EOF\ngit push\nEOF",
+		"time sudo -E bash <<EOF\ngit push\nEOF",
+		"bash <<-EOF\n\tgit push\n\tEOF",
+		"bash <<-'A'\n\tsh <<B\n\tgit push\n\tB\n\tA",
+		"bash <<EOF\ngit \\\npush\nEOF",
+		"bash < in <<EOF\ngit push\nEOF",
+		"bash <<<ls <<EOF\ngit push\nEOF",
+		"bash <<<'git push' <&0",
+		"bash <<<'git push' >out 2<&1",
+	} {
+		if got := read(t, line, bash.Limits{}); !slices.Equal(got, []string{push}) {
+			t.Errorf("%q: %q", line, got)
+		}
+	}
+	// The body is data, or the shell reads what cannot be seen.
+	for line, want := range map[string][]string{
+		"echo x | bash <<<'git push'":                {"echo|x", push},
+		"bash -c x <<EOF\ngit push\nEOF":             {"x"},
+		"bash -sc x <<EOF\ngit push\nEOF":            {"x"},
+		"bash x.sh <<EOF\ngit push\nEOF":             {"bash|x.sh"},
+		"bash -- - <<EOF\ngit push\nEOF":             {"bash|--|-"},
+		"sh - - <<EOF\ngit push\nEOF":                {"sh|-|-"},
+		"bash /dev/stdin <<'EOF'\ngo test\nEOF":      {"go|test"},
+		"sh /dev/fd/0 x <<'EOF'\ngo test\nEOF":       {"go|test"},
+		"bash /proc/self/fd/0 <<'EOF'\ngo test\nEOF": {"go|test"},
+		"bash -c x $EMPTY <<'EOF'\ngo test\nEOF":     {"x"},
+		"bash 3<<EOF\ngit push\nEOF":                 {"bash"},
+		"cat <<EOF | bash\ngit push\nEOF":            {"cat", "bash"},
+		"bash <<EOF < in\ngit push\nEOF":             {"bash"},
+		"bash <<<'git push' <&3":                     {"bash"},
+		"bash <<<'git push' 0>out":                   {"bash"},
+		"python3 <<EOF\ngit push\nEOF":               {"python3"},
+		"bash <<'EOF'\necho 'git push'\nEOF":         {"echo|git push"},
+		"bash <<EOF\nEOF":                            nil,
+	} {
+		if got := read(t, line, bash.Limits{}); !slices.Equal(got, want) {
+			t.Errorf("%q: %q, want %q", line, got, want)
+		}
+	}
+	// What the outer shell expands is not literal, in the quotes of the inner script too. A
+	// substitution is read twice: where the outer shell runs it, and in the script.
+	for _, c := range []struct {
+		line string
+		want []bash.Command
+	}{
+		{"bash <<EOF\n$(git push)\nEOF", []bash.Command{
+			{Words: []string{"$(git push)"}},
+			{Words: []string{"git", "push"}},
+			{Words: []string{"git", "push"}, Literal: true},
+		}},
+		{"bash <<EOF\necho '$x'\nls\nEOF", []bash.Command{
+			{Words: []string{"echo", "$x"}},
+			{Words: []string{"ls"}, Literal: true},
+		}},
+		{`bash <<<"echo '$x'"`, []bash.Command{{Words: []string{"echo", "$x"}}}},
+		{"bash $EMPTY <<'EOF'\ngo test\nEOF", []bash.Command{
+			{Words: []string{"bash", "$EMPTY"}},
+			{Words: []string{"go", "test"}},
+		}},
+		{`sh "$f" <<<'go test'`, []bash.Command{
+			{Words: []string{"sh", "$f"}},
+			{Words: []string{"go", "test"}},
+		}},
+		{"bash -s $x 'git push' <<EOF\necho ok\nEOF", []bash.Command{
+			{Words: []string{"bash", "-s", "$x", "git push"}},
+			{Words: []string{"echo", "ok"}},
+		}},
+		{"bash -o $x <<'EOF'\ngo test\nEOF", []bash.Command{
+			{Words: []string{"bash", "-o", "$x"}},
+			{Words: []string{"go", "test"}},
+		}},
+		{"bash -s -- \"$v\" <<'EOF'\ngo test\nEOF", []bash.Command{{Words: []string{"go", "test"}, Literal: true}}},
+		{"bash <<EOF\necho \\$x\nEOF", []bash.Command{{Words: []string{"echo", "$x"}}}},
+		{"bash <<'EOF'\necho '$x'\nEOF", []bash.Command{{Words: []string{"echo", "$x"}, Literal: true}}},
+	} {
+		got, err := bash.Commands(c.line, bash.Limits{})
+		same := func(a, b bash.Command) bool { return a.Literal == b.Literal && slices.Equal(a.Words, b.Words) }
+		if err != nil || !slices.EqualFunc(got, c.want, same) {
+			t.Errorf("%q: %+v, %v, want %+v", c.line, got, err, c.want)
 		}
 	}
 }
@@ -267,7 +379,12 @@ func TestCommandsRefusesWhatItCannotRead(t *testing.T) {
 	// Each script here is read once where it stands and again inside the script that holds it.
 	doubling := "git push"
 	for range 8 {
-		doubling = `sh -c "$(` + doubling + `)"`
+		doubling = `eval "$(` + doubling + `)"`
+	}
+	heredocs := "git push\n"
+	for i := range 9 {
+		end := "E" + strconv.Itoa(i)
+		heredocs = "sh <<'" + end + "'\n" + heredocs + end + "\n"
 	}
 	splits := "env -S" + strings.Repeat("-S", 100) + " x"
 	long := strings.Repeat("a", 256<<10)
@@ -284,6 +401,7 @@ func TestCommandsRefusesWhatItCannotRead(t *testing.T) {
 		{long + "a", bash.Limits{}, "longer than 262144 bytes"},
 		{"git push", bash.Limits{Bytes: 7}, "longer than 7 bytes"},
 		{nested(9), bash.Limits{}, "nested more than 8 deep"},
+		{heredocs, bash.Limits{}, "nested more than 8 deep"},
 		{nested(2), bash.Limits{Depth: 1}, "nested more than 1 deep"},
 		{"eval eval eval git push", bash.Limits{Depth: 2}, "nested more than 2 deep"},
 		{doubling, bash.Limits{Bytes: len(doubling)}, "together too long"},

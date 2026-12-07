@@ -1,0 +1,3 @@
+kind: Fixed
+body: "`shell/bash`: a shell with an option word that is not literal, which may expand to `-c`, or with a long option that is not known, is given as its own words, and zsh's `--emulate` takes its word. `Commands` could answer a `-c` script the shell does not run."
+time: 2026-12-07T11:05:00Z
