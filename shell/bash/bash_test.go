@@ -128,9 +128,9 @@ func TestCommandsRemovesQuotesAndMarksExpansions(t *testing.T) {
 		{`trap "echo '$x'" EXIT`, []string{"echo", "$x"}, false},
 		{`sh -c "sh -c \"echo '$x'\""`, []string{"echo", "$x"}, false},
 		{`env sh -c "export A='$x'"`, []string{"export", "A=$x"}, false},
-		{`env -S "sh -c 'echo \\'$x\\''"`, []string{"echo", "$x"}, false},
-		{`env -S"sh -c 'echo \\'$x\\''"`, []string{"echo", "$x"}, false},
-		{`env --split-string="sh -c 'echo \\'$x\\''"`, []string{"echo", "$x"}, false},
+		{`env -S "eval 'echo \\'$x\\''"`, []string{"echo", "$x"}, false},
+		{`env -S"eval 'echo \\'$x\\''"`, []string{"echo", "$x"}, false},
+		{`env --split-string="eval 'echo \\'$x\\''"`, []string{"echo", "$x"}, false},
 		{`env -S "sh -c \"echo '\${x}'\""`, []string{"echo", "${x}"}, false},
 	} {
 		cmds, err := bash.Commands(c.line, bash.Limits{})
@@ -248,6 +248,8 @@ func TestCommandsReadsTheScriptOfAShellAndOfEval(t *testing.T) {
 	// None of these hands a script over.
 	for line, want := range map[string]string{
 		"bash -o $x -c 'echo hi'":       "bash|-o|$x|-c|echo hi",
+		"zsh --emulate -c 'echo ok'":    "zsh|--emulate|-c|echo ok",
+		"bash --unknown -c 'echo ok'":   "bash|--unknown|-c|echo ok",
 		"bash --rcfile $x -c 'echo hi'": "bash|--rcfile|$x|-c|echo hi",
 		"bash script.sh -c":             "bash|script.sh|-c",
 		"bash -c":                       "bash|-c",
@@ -276,7 +278,6 @@ func TestCommandsReadsTheHeredocAShellRuns(t *testing.T) {
 		"bash - <<EOF\ngit push\nEOF",
 		"bash -o pipefail <<EOF\ngit push\nEOF",
 		"zsh <<<'git push'",
-		"bash -- - <<EOF\ngit push\nEOF",
 		"sh /proc/thread-self/fd/0 <<EOF\ngit push\nEOF",
 		"dash 0<<<'git push'",
 		"busybox sh <<EOF\ngit push\nEOF",
@@ -299,6 +300,8 @@ func TestCommandsReadsTheHeredocAShellRuns(t *testing.T) {
 		"bash -c x <<EOF\ngit push\nEOF":             {"x"},
 		"bash -sc x <<EOF\ngit push\nEOF":            {"x"},
 		"bash x.sh <<EOF\ngit push\nEOF":             {"bash|x.sh"},
+		"bash -- - <<EOF\ngit push\nEOF":             {"bash|--|-"},
+		"sh - - <<EOF\ngit push\nEOF":                {"sh|-|-"},
 		"bash /dev/stdin <<'EOF'\ngo test\nEOF":      {"go|test"},
 		"sh /dev/fd/0 x <<'EOF'\ngo test\nEOF":       {"go|test"},
 		"bash /proc/self/fd/0 <<'EOF'\ngo test\nEOF": {"go|test"},
@@ -376,7 +379,7 @@ func TestCommandsRefusesWhatItCannotRead(t *testing.T) {
 	// Each script here is read once where it stands and again inside the script that holds it.
 	doubling := "git push"
 	for range 8 {
-		doubling = `sh -c "$(` + doubling + `)"`
+		doubling = `eval "$(` + doubling + `)"`
 	}
 	heredocs := "git push\n"
 	for i := range 9 {

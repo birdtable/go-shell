@@ -111,14 +111,15 @@ type reader struct {
 // their commands take the place of that command.
 //
 // So are the heredoc or here-string that such a shell reads as its script: one with no -c that has
-// no operand, has -s, or has as its first operand -, /dev/stdin, /dev/fd/0, /proc/self/fd/0 or
-// /proc/thread-self/fd/0. Any other literal operand is a script file, and the standard input is data. A first operand that is not literal may
+// no operand, has -s, or has as its first operand /dev/stdin, /dev/fd/0, /proc/self/fd/0 or
+// /proc/thread-self/fd/0. A - or -- ends the options, so a - after one is a file of that name. Any
+// other literal operand is a script file, and the standard input is data. A first operand that is not literal may
 // be empty, an option or the name of standard input: the shell is given as its own words, and the
 // body is read too, its commands not literal.
 //
 // An option word, or a word an option takes, that is not literal may expand to other options, -c
-// among them. Such a shell is given as its own words and no -c script of it is read; its heredoc is
-// read as behind such an operand.
+// among them, and a long option it does not know may take the next word. Such a shell is given as its
+// own words and no -c script of it is read; its heredoc is read as behind such an operand.
 //
 // The heredoc is the last redirect of the command's standard input, and a redirect on a group or a
 // loop around the command is not followed. When its delimiter is not quoted the shell expands the
@@ -338,7 +339,7 @@ func readsInput(words []word) (reads, may bool) {
 		return true, false
 	}
 	switch args[i].text {
-	case "-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0", "/proc/thread-self/fd/0":
+	case "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0", "/proc/thread-self/fd/0":
 		return true, false
 	}
 	return false, false
@@ -359,7 +360,8 @@ type shellOptions struct {
 	// command and stdin are true when a cluster of short options holds c or s, and ended when -- or -
 	// closed the options.
 	command, stdin, ended bool
-	// sure is false when an option word, or a word an option takes, is not literal.
+	// sure is false when an option word, or a word an option takes, is not literal, and for a long
+	// option that is not known.
 	sure bool
 	// operand is the index of the first operand, len(args) or more when there is none.
 	operand int
@@ -381,8 +383,15 @@ func options(args []word) shellOptions {
 		}
 		next := i + 1
 		if strings.HasPrefix(a, "--") {
-			if a == "--rcfile" || a == "--init-file" {
+			switch a {
+			// bash's two that take a word, and zsh's.
+			case "--rcfile", "--init-file", "--emulate":
 				next++
+			case "--debug", "--debugger", "--dump-po-strings", "--dump-strings", "--help", "--login",
+				"--noediting", "--noprofile", "--norc", "--posix", "--pretty-print", "--restricted",
+				"--verbose", "--version":
+			default:
+				o.sure = false
 			}
 		} else {
 			o.command = o.command || (a[0] == '-' && strings.Contains(a, "c"))
