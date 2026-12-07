@@ -6,7 +6,7 @@
 //
 // A shell whose script comes from anywhere else, a pipe, a file, another descriptor or the terminal,
 // is given as its own words. A caller that guards a command treats such a bare shell as one that may
-// run anything, and so a shell whose operand names its standard input (/dev/stdin) or is not literal.
+// run anything, and so a shell whose operand is not literal.
 package bash
 
 import (
@@ -111,10 +111,15 @@ type reader struct {
 // their commands take the place of that command.
 //
 // So are the heredoc or here-string that such a shell reads as its script: one with no -c that has
-// no operand, or has -s. It is the last redirect of the command's standard input, and a redirect on
-// a group or a loop around the command is not followed. When the heredoc's delimiter is not quoted
-// the shell expands the body first, and a word that holds an expansion is not literal. Any other
-// shell is given as its own words.
+// no operand, has -s, or has /dev/stdin, /dev/fd/0 or - as its first operand. Any other literal
+// operand is a script file, and the standard input is data. A first operand that is not literal may
+// be empty or name standard input: the shell is given as its own words, and the body is read too,
+// its commands not literal.
+//
+// The heredoc is the last redirect of the command's standard input, and a redirect on a group or a
+// loop around the command is not followed. When its delimiter is not quoted the shell expands the
+// body first, and a word that holds an expansion is not literal. Any other shell is given as its own
+// words.
 //
 // A line it cannot read is ErrUnparsed, and no command is returned with it.
 func Commands(line string, l Limits) ([]Command, error) {
@@ -208,14 +213,32 @@ func (r *reader) call(s script, c *syntax.CallExpr, timed bool, fed *syntax.Redi
 	if inner, ok := scriptOf(words); ok {
 		return r.read(inner, depth+1)
 	}
-	if fed != nil && readsInput(words) {
-		inner, err := feed(s, fed)
-		if err != nil {
-			return err
+	if fed != nil {
+		if reads, may := readsInput(words); reads || may {
+			return r.fed(s, words, fed, may, depth)
 		}
-		return r.read(inner, depth+1)
 	}
 	r.add(words)
+	return nil
+}
+
+// fed adds what the shell words runs from the heredoc or here-string h. When it only may read h, the
+// shell is added too and no command of h is literal.
+func (r *reader) fed(s script, words []word, h *syntax.Redirect, may bool, depth int) error {
+	inner, err := feed(s, h)
+	if err != nil {
+		return err
+	}
+	if may {
+		r.add(words)
+	}
+	first := len(r.out)
+	if err := r.read(inner, depth+1); err != nil {
+		return err
+	}
+	for i := first; may && i < len(r.out); i++ {
+		r.out[i].Literal = false
+	}
 	return nil
 }
 
@@ -291,15 +314,28 @@ func shellArgs(words []word) ([]word, bool) {
 	return nil, false
 }
 
-// readsInput says whether words is a shell that reads its standard input as its script: one with no
-// -c that has -s or no operand.
-func readsInput(words []word) bool {
+// readsInput says whether words is a shell that reads its standard input as its script, or only may:
+// one with no -c reads it that has -s, no operand or one that names standard input, and may read it
+// when its first operand is not literal.
+func readsInput(words []word) (reads, may bool) {
 	args, ok := shellArgs(words)
 	if !ok {
-		return false
+		return false, false
 	}
-	command, stdin, operand := options(args)
-	return !command && (stdin || operand >= len(args))
+	command, stdin, i := options(args)
+	switch {
+	case command:
+		return false, false
+	case stdin || i >= len(args):
+		return true, false
+	case !args[i].literal:
+		return false, true
+	}
+	switch args[i].text {
+	case "/dev/stdin", "/dev/fd/0", "-":
+		return true, false
+	}
+	return false, false
 }
 
 // dashC is the script among a shell's arguments: the first word after its option words, when one of

@@ -10,14 +10,14 @@ cmds, err := bash.Commands(`if true; then sudo -u root git push; fi`, bash.Limit
 ```
 
 - **Built on:** [`mvdan.cc/sh/v3`](https://pkg.go.dev/mvdan.cc/sh/v3), its parser and its quote removal.
-- **Adds:** a walk over every statement and substitution, wrappers such as `sudo`, `env` and `timeout` taken off with their options, and the scripts of `eval`, `trap`, and `sh -c` (`bash`, `zsh`, `dash`, `ksh`, `rbash`, `ash`, `mksh` and `busybox sh`) read in turn, as is the heredoc or here-string that a shell reads as its script (`bash <<EOF`, `sh -s <<<'...'`). Any other shell is one command with its own words.
+- **Adds:** a walk over every statement and substitution, wrappers such as `sudo`, `env` and `timeout` taken off with their options, and the scripts of `eval`, `trap`, and `sh -c` (`bash`, `zsh`, `dash`, `ksh`, `rbash`, `ash`, `mksh` and `busybox sh`) read in turn, as is the heredoc or here-string that a shell reads as its script (`bash <<EOF`, `sh -s <<<'...'`, `bash /dev/stdin <<EOF`; behind an operand that is not literal, as in `bash $f <<EOF`, it is read too, its commands not literal). Any other shell is one command with its own words.
 - **The program configures:** how deep and how long a line may be. The defaults are 8 scripts and 256 KiB.
 
 It reads syntax and runs nothing, so it is no sandbox. It cannot see what a variable, an alias, a
 function from another file or a script file holds, what another program does with its arguments
 (`xargs`, `find -exec`, `ssh`), or what a shell reads from a pipe, a file or a redirect on a group
-around it, so treat a bare shell as one that may run anything, and so a shell whose operand is
-`/dev/stdin` or is not literal. A command whose
+around it, so treat a bare shell as one that may run anything, and so a shell whose operand is not
+literal. A command whose
 words the shell would change has `Literal` false. A caller that guards a command treats
 `ErrUnparsed` as a line that may run it.
 

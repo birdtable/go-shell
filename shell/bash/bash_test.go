@@ -128,9 +128,10 @@ func TestCommandsRemovesQuotesAndMarksExpansions(t *testing.T) {
 		{`trap "echo '$x'" EXIT`, []string{"echo", "$x"}, false},
 		{`sh -c "sh -c \"echo '$x'\""`, []string{"echo", "$x"}, false},
 		{`env sh -c "export A='$x'"`, []string{"export", "A=$x"}, false},
-		{`env -S "sh -c \"echo '${x}'\""`, []string{"echo", "${x}"}, false},
-		{`env -S"sh -c \"echo '${x}'\""`, []string{"echo", "${x}"}, false},
-		{`env --split-string="sh -c \"echo '${x}'\""`, []string{"echo", "${x}"}, false},
+		{`env -S "sh -c 'echo \\'$x\\''"`, []string{"echo", "$x"}, false},
+		{`env -S"sh -c 'echo \\'$x\\''"`, []string{"echo", "$x"}, false},
+		{`env --split-string="sh -c 'echo \\'$x\\''"`, []string{"echo", "$x"}, false},
+		{`env -S "sh -c \"echo '\${x}'\""`, []string{"echo", "${x}"}, false},
 	} {
 		cmds, err := bash.Commands(c.line, bash.Limits{})
 		if err != nil || len(cmds) != 1 || !slices.Equal(cmds[0].Words, c.want) || cmds[0].Literal != c.literal {
@@ -273,6 +274,7 @@ func TestCommandsReadsTheHeredocAShellRuns(t *testing.T) {
 		"bash - <<EOF\ngit push\nEOF",
 		"bash -o pipefail <<EOF\ngit push\nEOF",
 		"zsh <<<'git push'",
+		"bash -- - <<EOF\ngit push\nEOF",
 		"dash 0<<<'git push'",
 		"busybox sh <<EOF\ngit push\nEOF",
 		"time sudo -E bash <<EOF\ngit push\nEOF",
@@ -290,18 +292,21 @@ func TestCommandsReadsTheHeredocAShellRuns(t *testing.T) {
 	}
 	// The body is data, or the shell reads what cannot be seen.
 	for line, want := range map[string][]string{
-		"echo x | bash <<<'git push'":        {"echo|x", push},
-		"bash -c x <<EOF\ngit push\nEOF":     {"x"},
-		"bash -sc x <<EOF\ngit push\nEOF":    {"x"},
-		"bash x.sh <<EOF\ngit push\nEOF":     {"bash|x.sh"},
-		"bash 3<<EOF\ngit push\nEOF":         {"bash"},
-		"cat <<EOF | bash\ngit push\nEOF":    {"cat", "bash"},
-		"bash <<EOF < in\ngit push\nEOF":     {"bash"},
-		"bash <<<'git push' <&3":             {"bash"},
-		"bash <<<'git push' 0>out":           {"bash"},
-		"python3 <<EOF\ngit push\nEOF":       {"python3"},
-		"bash <<'EOF'\necho 'git push'\nEOF": {"echo|git push"},
-		"bash <<EOF\nEOF":                    nil,
+		"echo x | bash <<<'git push'":            {"echo|x", push},
+		"bash -c x <<EOF\ngit push\nEOF":         {"x"},
+		"bash -sc x <<EOF\ngit push\nEOF":        {"x"},
+		"bash x.sh <<EOF\ngit push\nEOF":         {"bash|x.sh"},
+		"bash /dev/stdin <<'EOF'\ngo test\nEOF":  {"go|test"},
+		"sh /dev/fd/0 x <<'EOF'\ngo test\nEOF":   {"go|test"},
+		"bash -c x $EMPTY <<'EOF'\ngo test\nEOF": {"x"},
+		"bash 3<<EOF\ngit push\nEOF":             {"bash"},
+		"cat <<EOF | bash\ngit push\nEOF":        {"cat", "bash"},
+		"bash <<EOF < in\ngit push\nEOF":         {"bash"},
+		"bash <<<'git push' <&3":                 {"bash"},
+		"bash <<<'git push' 0>out":               {"bash"},
+		"python3 <<EOF\ngit push\nEOF":           {"python3"},
+		"bash <<'EOF'\necho 'git push'\nEOF":     {"echo|git push"},
+		"bash <<EOF\nEOF":                        nil,
 	} {
 		if got := read(t, line, bash.Limits{}); !slices.Equal(got, want) {
 			t.Errorf("%q: %q, want %q", line, got, want)
@@ -323,6 +328,14 @@ func TestCommandsReadsTheHeredocAShellRuns(t *testing.T) {
 			{Words: []string{"ls"}, Literal: true},
 		}},
 		{`bash <<<"echo '$x'"`, []bash.Command{{Words: []string{"echo", "$x"}}}},
+		{"bash $EMPTY <<'EOF'\ngo test\nEOF", []bash.Command{
+			{Words: []string{"bash", "$EMPTY"}},
+			{Words: []string{"go", "test"}},
+		}},
+		{`sh "$f" <<<'go test'`, []bash.Command{
+			{Words: []string{"sh", "$f"}},
+			{Words: []string{"go", "test"}},
+		}},
 		{"bash <<EOF\necho \\$x\nEOF", []bash.Command{{Words: []string{"echo", "$x"}}}},
 		{"bash <<'EOF'\necho '$x'\nEOF", []bash.Command{{Words: []string{"echo", "$x"}, Literal: true}}},
 	} {
