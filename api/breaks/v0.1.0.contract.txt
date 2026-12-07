@@ -1,0 +1,1 @@
+shell/bash	TestCommandsTakesQuotedTextAndHeredocsAsData	all	Commands takes a quoted string, a comment and a heredoc's text as data.
