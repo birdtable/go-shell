@@ -1,1 +1,2 @@
+shell/bash	TestAGuardHoldsAPushAndLetsAMentionThrough	all	A guard that matches the words of Commands holds a line that runs a guarded command and passes one that only mentions it in quotes, a comment or a heredoc.
 shell/bash	TestCommandsTakesQuotedTextAndHeredocsAsData	all	Commands takes a quoted string, a comment and a heredoc's text as data.

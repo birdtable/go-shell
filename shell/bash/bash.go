@@ -6,7 +6,7 @@
 //
 // A shell whose script comes from anywhere else, a pipe, a file, another descriptor or the terminal,
 // is given as its own words. A caller that guards a command treats such a bare shell as one that may
-// run anything.
+// run anything, and so a shell whose operand names its standard input (/dev/stdin) or is not literal.
 package bash
 
 import (

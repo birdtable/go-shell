@@ -16,7 +16,7 @@ shell	TestShownSaysNothingOfTheOtherRefusals	all	Shown is true for a text that Q
 shell	TestSplitReadsNoCmdAndNoOtherDialect	all	Split answers ErrDialect for Cmd and for a value that is no dialect.
 shell	TestSplitReadsWhatQuoteWrote	all	Split gives back the argv Quote wrote, in POSIX, PowerShell and Windows, for plain, spaced, quoted, empty and quote-holding words.
 shell	TestSplitRefusesWhatQuoteNeverWrites	all	Split refuses with ErrNotQuoted, naming the byte offset, an unclosed quote, an operator, a dollar, a backtick, a glob, a comment, a backslash form, a bare word Quote would quote and a word Quote refuses, per dialect.
-shell/bash	TestAGuardHoldsAPushAndLetsAMentionThrough	all	A guard that matches the words of Commands holds a line that runs a guarded command and passes one that only mentions it in quotes, a comment or a heredoc.
+shell/bash	TestAGuardHoldsAPushAndLetsAMentionThrough	all	A guard that matches the words of Commands holds a line that runs a guarded command and passes one that only mentions it in quotes, a comment or a heredoc that feeds no shell.
 shell/bash	TestCommandsReadsEveryStatement	all	Commands gives the simple commands of every compound statement, function body and command or process substitution.
 shell/bash	TestCommandsReadsTheHeredocAShellRuns	all	Commands reads the last heredoc or here-string of a shell with -s or no operand, and no -c, as its script, and a word of it that holds what the outer shell expands is not literal.
 shell/bash	TestCommandsReadsTheScriptOfAShellAndOfEval	all	Commands reads the script of sh, bash, zsh, dash and ksh with -c, and the words of eval, in place of that command.

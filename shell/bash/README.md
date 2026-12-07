@@ -16,7 +16,8 @@ cmds, err := bash.Commands(`if true; then sudo -u root git push; fi`, bash.Limit
 It reads syntax and runs nothing, so it is no sandbox. It cannot see what a variable, an alias, a
 function from another file or a script file holds, what another program does with its arguments
 (`xargs`, `find -exec`, `ssh`), or what a shell reads from a pipe, a file or a redirect on a group
-around it, so treat a bare shell as one that may run anything. A command whose
+around it, so treat a bare shell as one that may run anything, and so a shell whose operand is
+`/dev/stdin` or is not literal. A command whose
 words the shell would change has `Literal` false. A caller that guards a command treats
 `ErrUnparsed` as a line that may run it.
 
