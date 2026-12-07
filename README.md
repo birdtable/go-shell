@@ -92,12 +92,14 @@ It prints:
 | [`shell/bash`](https://pkg.go.dev/github.com/birdtable/go-shell/shell/bash) | Says which commands a Bash line runs. Built on [`mvdan.cc/sh`](https://pkg.go.dev/mvdan.cc/sh/v3). |
 
 `shell/bash` only reads the line. It runs nothing, so it isn't a sandbox: it can't see inside
-variables, aliases or script files.
+variables, aliases or script files. If you're guarding a command, treat a shell it couldn't look
+inside, like the `sh` in `curl ... | sh` or in `sh $FLAGS`, as able to run anything.
 
 ## Platforms
 
-go-shell is tested on Linux, macOS and Windows. You choose the dialect, so you can write a Windows
-line from Linux and get the same result. On Windows, keep in mind:
+go-shell is tested on Linux (amd64), macOS (arm64) and Windows (amd64). It's built and vetted, but
+not tested, on Linux and Windows arm64 and on macOS amd64. You choose the dialect, so you can write a
+Windows line from Linux and get the same result. On Windows, keep in mind:
 
 - The lines are for ordinary programs, not for `.cmd` or `.bat` files.
 - In Windows PowerShell, `curl` and `sort` are aliases. Write `curl.exe` to get the program.
