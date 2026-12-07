@@ -30,12 +30,13 @@ go tool -modfile=tools/task.mod task release    # every test and every check, as
   the private-names list from the file `GRAGAS_NAMES_FILE` names, and refuses a push without it.
 - `release` runs every test and every check, the module audit and licences among them.
 
-CI runs the tests with the race detector, `govulncheck`, lint, `task api` (which holds the exported
-names to `api/`), the size ceiling, the layers, `task notice-check` (which holds `NOTICE` to the
-modules of the build, so a change to `go.mod` names its module in `NOTICE` too) and the release
-tier's other checks, for Linux, macOS and Windows, for every pull request (`.github/workflows/test.yml`;
-`task ci` is its checks job). The tests run on each of the three; govulncheck and the checks run on
-Linux with `GOOS` set for each system, and the checks on Windows too.
+For every pull request CI runs the tests on Linux, macOS and Windows, with the race detector on
+Linux, and one checks job on Linux (`.github/workflows/test.yml`). That job runs `task ci`, with
+`GOOS` set for each system: lint, `task api` (which holds the exported names to `api/`), the size
+ceiling, the layers, `task notice-check` (which holds `NOTICE` to the modules of the build, so a
+change to `go.mod` names its module in `NOTICE` too) and the release tier's other checks. Once a
+day on `main`, `.github/workflows/daily.yml` runs `govulncheck`, the tests on more systems, the fuzz
+targets and `task ci` on Windows.
 
 The checks run git, so you need it on your `PATH`. The tests that start cmd, PowerShell and the
 MSYS shells run on Windows alone.

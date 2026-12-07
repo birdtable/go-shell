@@ -181,8 +181,8 @@ tasks:
         timeout: 2m
 
   # licenses reads the build of each system by GOOS, as vet and build do, so a dependency that one
-  # system alone imports is read on any host, and CI's checks job, which runs on Linux and Windows,
-  # reads darwin's build too. go-licenses is built once for the host, with no GOOS set (go tool with
+  # system alone imports is read on any host, and CI's checks job, which runs on Linux,
+  # reads the darwin and windows builds too. go-licenses is built once for the host, with no GOOS set (go tool with
   # GOOS set would build it for that system), and then GOOS names the build it reads.
   licenses:
     desc: every dependency's licence, in the build of linux, darwin and windows, is one we may ship
@@ -279,12 +279,18 @@ tasks:
       - cmd: '{{.TOOL}}/hatch.mod hatch fmt'
         timeout: 1m
 
-  # ci is what CI's checks job runs on Linux, macOS and Windows for every pull request, in place of the
-  # push tier's old members: the release tier's members but test, which is CI's test job, vuln, its
-  # govulncheck job, and secrets-staged, which reads staged files and has none there.
+  # ci is what CI's checks job runs on Linux for every pull request, and daily on Windows, in place of
+  # the push tier's old members: the release tier's members but test, which is CI's test job, vuln, the
+  # daily govulncheck job, and secrets-staged, which reads staged files and has none there.
   ci:
-    desc: the release tier's checks that CI's checks job runs, beside its test and govulncheck jobs
+    desc: the release tier's checks that CI's checks job runs, beside its test jobs
     deps: [fmt, vet, lint, gate-vet, gate-lint, layers, workflows, taskfile, build, api, secrets, verify, licenses, notice-check, size, changelog]
+
+  # tag-checks is what .github/workflows/release-tier.yml runs at a commit to be tagged, after it finds
+  # the pull request's green run at that tree: it runs no test.
+  tag-checks:
+    desc: the checks run again before a tag - every system and architecture built, the exported surface, NOTICE and the changelog
+    deps: [build, api, notice-check, changelog]
 
   # The release tier is CI's checks, test and vuln, with secrets-staged.
   release:

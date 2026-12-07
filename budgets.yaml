@@ -8,7 +8,7 @@
 # The release tier on a Linux or Windows amd64 release session (GITHUB_ACTIONS unset) has its own budget, release-budget-session.
 # On any other kind of host no budget applies, and the time is printed.
 # A hosted runner (GITHUB_ACTIONS set) has no budget, whatever its kind of host, macOS's darwin-arm64 too: its
-# speed varies with its queue and cache, so its run is held by its job's timeout-minutes alone.
+# speed varies with its queue and cache, so its run is held by its step's timeout-minutes alone.
 # The host is <os>-<arch> as Go names them. tools/gate's budget step reads the one host line, and hatch budget
 # reads a budget row through its --row, a key, a colon, a space and whole seconds; so the shape is narrow: a
 # comment line, or a key, a colon and a number.

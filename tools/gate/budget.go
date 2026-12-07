@@ -177,9 +177,12 @@ func (b *budgeter) load(ctx context.Context) string {
 func (b *budgeter) start(ctx context.Context, f string) error {
 	load := b.load(ctx)
 	if err := os.MkdirAll(b.path(filepath.Dir(f)), 0o750); err != nil {
-		return err
+		return fmt.Errorf("the start's folder: %w", err)
 	}
-	return os.WriteFile(b.path(f), fmt.Appendf(nil, "%d %s\n", b.now().Unix(), load), 0o600)
+	if err := os.WriteFile(b.path(f), fmt.Appendf(nil, "%d %s\n", b.now().Unix(), load), 0o600); err != nil {
+		return fmt.Errorf("writing the start: %w", err)
+	}
+	return nil
 }
 
 // readStart reads a start file: the start in whole seconds, then the load or nothing, and nothing
@@ -257,10 +260,10 @@ func (b *budgeter) end(ctx context.Context, tier, f string) error {
 		return errRed
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("reading the start: %w", err)
 	}
 	if err := os.Remove(b.path(f)); err != nil {
-		return err
+		return fmt.Errorf("removing the start: %w", err)
 	}
 	start, load, err := readStart(f, data)
 	if err != nil {
@@ -300,7 +303,7 @@ func (b *budgeter) noBudget() string {
 func (b *budgeter) named() (string, error) {
 	data, err := os.ReadFile(b.path(b.budgets))
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("reading the budgets: %w", err)
 	}
 	return fileHost(b.budgets, data)
 }

@@ -99,8 +99,9 @@ func (k *kept) Write(p []byte) (int, error) {
 			k.err = err
 		}
 		k.mu.Unlock()
+		return n, fmt.Errorf("writing the gate's output: %w", err)
 	}
-	return n, err
+	return n, nil
 }
 
 // failed is the first write that failed, or nil.
@@ -251,7 +252,7 @@ func lintGateStep(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	}
 	cfg, err := filepath.Abs(".golangci.yml")
 	if err != nil {
-		return err
+		return fmt.Errorf("the lint config's path: %w", err)
 	}
 	systems := []string{"linux", "darwin", "windows"}
 	return report(stdout, "lint "+gateDir, systems,
@@ -267,7 +268,7 @@ func buildStep(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	}
 	dir, err := os.MkdirTemp("", "go-shell-gate-build-")
 	if err != nil {
-		return err
+		return fmt.Errorf("the build's folder: %w", err)
 	}
 	defer func() {
 		if err := os.RemoveAll(dir); err != nil {
