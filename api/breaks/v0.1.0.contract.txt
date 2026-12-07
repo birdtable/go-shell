@@ -1,3 +1,5 @@
 A heredoc or here-string that a shell reads as its script is now read as Bash; every other heredoc stays data.
 shell/bash	TestAGuardHoldsAPushAndLetsAMentionThrough	all	A guard that matches the words of Commands holds a line that runs a guarded command and passes one that only mentions it in quotes, a comment or a heredoc.
 shell/bash	TestCommandsTakesQuotedTextAndHeredocsAsData	all	Commands takes a quoted string, a comment and a heredoc's text as data.
+A shell with an option word that is not literal is given as its own words, since it may expand to -c; its -c script is no longer read.
+shell/bash	TestCommandsReadsTheScriptOfAShellAndOfEval	all	Commands reads the script of sh, bash, zsh, dash and ksh with -c, and the words of eval, in place of that command.

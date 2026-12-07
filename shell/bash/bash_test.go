@@ -247,13 +247,15 @@ func TestCommandsReadsTheScriptOfAShellAndOfEval(t *testing.T) {
 	}
 	// None of these hands a script over.
 	for line, want := range map[string]string{
-		"bash script.sh -c":  "bash|script.sh|-c",
-		"bash -c":            "bash|-c",
-		"sh -e 'git push'":   "sh|-e|git push",
-		"bash +c 'git push'": "bash|+c|git push",
-		"bash -- -c":         "bash|--|-c",
-		"eval":               "eval",
-		"echo bash -c git":   "echo|bash|-c|git",
+		"bash -o $x -c 'echo hi'":       "bash|-o|$x|-c|echo hi",
+		"bash --rcfile $x -c 'echo hi'": "bash|--rcfile|$x|-c|echo hi",
+		"bash script.sh -c":             "bash|script.sh|-c",
+		"bash -c":                       "bash|-c",
+		"sh -e 'git push'":              "sh|-e|git push",
+		"bash +c 'git push'":            "bash|+c|git push",
+		"bash -- -c":                    "bash|--|-c",
+		"eval":                          "eval",
+		"echo bash -c git":              "echo|bash|-c|git",
 	} {
 		if got := read(t, line, bash.Limits{}); !slices.Equal(got, []string{want}) {
 			t.Errorf("%q: %q, want %q", line, got, want)
@@ -336,6 +338,15 @@ func TestCommandsReadsTheHeredocAShellRuns(t *testing.T) {
 			{Words: []string{"sh", "$f"}},
 			{Words: []string{"go", "test"}},
 		}},
+		{"bash -s $x 'git push' <<EOF\necho ok\nEOF", []bash.Command{
+			{Words: []string{"bash", "-s", "$x", "git push"}},
+			{Words: []string{"echo", "ok"}},
+		}},
+		{"bash -o $x <<'EOF'\ngo test\nEOF", []bash.Command{
+			{Words: []string{"bash", "-o", "$x"}},
+			{Words: []string{"go", "test"}},
+		}},
+		{"bash -s -- \"$v\" <<'EOF'\ngo test\nEOF", []bash.Command{{Words: []string{"go", "test"}, Literal: true}}},
 		{"bash <<EOF\necho \\$x\nEOF", []bash.Command{{Words: []string{"echo", "$x"}}}},
 		{"bash <<'EOF'\necho '$x'\nEOF", []bash.Command{{Words: []string{"echo", "$x"}, Literal: true}}},
 	} {

@@ -6,7 +6,7 @@
 //
 // A shell whose script comes from anywhere else, a pipe, a file, another descriptor or the terminal,
 // is given as its own words. A caller that guards a command treats such a bare shell as one that may
-// run anything, and so a shell whose operand is not literal.
+// run anything, and so a shell with an operand or an option word that is not literal.
 package bash
 
 import (
@@ -113,8 +113,12 @@ type reader struct {
 // So are the heredoc or here-string that such a shell reads as its script: one with no -c that has
 // no operand, has -s, or has /dev/stdin, /dev/fd/0 or - as its first operand. Any other literal
 // operand is a script file, and the standard input is data. A first operand that is not literal may
-// be empty or name standard input: the shell is given as its own words, and the body is read too,
-// its commands not literal.
+// be empty, an option or the name of standard input: the shell is given as its own words, and the
+// body is read too, its commands not literal.
+//
+// An option word, or a word an option takes, that is not literal may expand to other options, -c
+// among them. Such a shell is given as its own words and no -c script of it is read; its heredoc is
+// read as behind such an operand.
 //
 // The heredoc is the last redirect of the command's standard input, and a redirect on a group or a
 // loop around the command is not followed. When its delimiter is not quoted the shell expands the
@@ -316,20 +320,22 @@ func shellArgs(words []word) ([]word, bool) {
 
 // readsInput says whether words is a shell that reads its standard input as its script, or only may:
 // one with no -c reads it that has -s, no operand or one that names standard input, and may read it
-// when its first operand is not literal.
+// when its options or its first operand are not literal.
 func readsInput(words []word) (reads, may bool) {
 	args, ok := shellArgs(words)
 	if !ok {
 		return false, false
 	}
-	command, stdin, i := options(args)
+	o := options(args)
+	i := o.operand
 	switch {
-	case command:
-		return false, false
-	case stdin || i >= len(args):
-		return true, false
-	case !args[i].literal:
+	// After -- or - an operand is no option, so with -s it changes nothing.
+	case !o.sure || (i < len(args) && !args[i].literal && !(o.stdin && o.ended)):
 		return false, true
+	case o.command:
+		return false, false
+	case o.stdin || i >= len(args):
+		return true, false
 	}
 	switch args[i].text {
 	case "/dev/stdin", "/dev/fd/0", "-":
@@ -339,38 +345,56 @@ func readsInput(words []word) (reads, may bool) {
 }
 
 // dashC is the script among a shell's arguments: the first word after its option words, when one of
-// those is a cluster of short options that holds c.
+// those is a cluster of short options that holds c and all of them are literal.
 func dashC(args []word) (script, bool) {
-	command, _, i := options(args)
-	if !command || i >= len(args) {
+	o := options(args)
+	if !o.sure || !o.command || o.operand >= len(args) {
 		return script{}, false
 	}
-	return args[i].script(), true
+	return args[o.operand].script(), true
 }
 
-// options reads a shell's option words: whether a cluster of short options among them holds c or s,
-// and the index of the first operand, which is len(args) or more when there is none.
-func options(args []word) (command, stdin bool, i int) {
+// shellOptions is what a shell's option words say.
+type shellOptions struct {
+	// command and stdin are true when a cluster of short options holds c or s, and ended when -- or -
+	// closed the options.
+	command, stdin, ended bool
+	// sure is false when an option word, or a word an option takes, is not literal.
+	sure bool
+	// operand is the index of the first operand, len(args) or more when there is none.
+	operand int
+}
+
+// options reads a shell's option words.
+func options(args []word) shellOptions {
+	o := shellOptions{sure: true}
+	i := 0
 	for i < len(args) {
 		a := args[i].text
 		if a == "--" || a == "-" {
+			o.ended = true
 			i++
 			break
 		}
 		if len(a) < 2 || (a[0] != '-' && a[0] != '+') {
 			break
 		}
-		i++
+		next := i + 1
 		if strings.HasPrefix(a, "--") {
 			if a == "--rcfile" || a == "--init-file" {
-				i++
+				next++
 			}
-			continue
+		} else {
+			o.command = o.command || (a[0] == '-' && strings.Contains(a, "c"))
+			o.stdin = o.stdin || (a[0] == '-' && strings.Contains(a, "s"))
+			// Each o and O takes a word of its own: the option's name.
+			next += strings.Count(a, "o") + strings.Count(a, "O")
 		}
-		command = command || (a[0] == '-' && strings.Contains(a, "c"))
-		stdin = stdin || (a[0] == '-' && strings.Contains(a, "s"))
-		// Each o and O takes a word of its own: the option's name.
-		i += strings.Count(a, "o") + strings.Count(a, "O")
+		for ; i < next && i < len(args); i++ {
+			o.sure = o.sure && args[i].literal
+		}
+		i = next
 	}
-	return command, stdin, i
+	o.operand = i
+	return o
 }
