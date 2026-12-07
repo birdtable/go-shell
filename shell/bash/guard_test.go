@@ -73,6 +73,9 @@ func TestAGuardHoldsAPushAndLetsAMentionThrough(t *testing.T) {
 		"git push 2>&1 | tee log",
 		"true &&\n  git push",
 		"git push 'unterminated",
+		"bash <<'EOF'\ngit push\nEOF",
+		"sh -s prod <<EOF\nmake deploy prod\nEOF",
+		"zsh <<<'git push'",
 	} {
 		if !held(line) {
 			t.Errorf("%q went through", line)
@@ -93,6 +96,7 @@ func TestAGuardHoldsAPushAndLetsAMentionThrough(t *testing.T) {
 		"trap -x 'git push' EXIT",
 		"busybox ls",
 		"echo git push",
+		"bash release.sh <<EOF\ngit push\nEOF",
 		"grep -r 'git push' docs",
 		"printf '%s' \"\\\"git push\\\"\"",
 	} {

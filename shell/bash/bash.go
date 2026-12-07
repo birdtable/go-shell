@@ -2,7 +2,11 @@
 //
 // It reads syntax and runs nothing: it expands no variable, starts no program and looks at no file. So
 // it cannot see what a variable, an alias or a script file holds, or what a program does with the text
-// it is given: a heredoc's body, a quoted string and a line piped into a shell are data.
+// it is given: a quoted string and a heredoc's body are data, unless a shell reads them as its script.
+//
+// A shell whose script comes from anywhere else, a pipe, a file, another descriptor or the terminal,
+// is given as its own words. A caller that guards a command treats such a bare shell as one that may
+// run anything.
 package bash
 
 import (
@@ -42,7 +46,8 @@ type Command struct {
 
 // Limits bound what Commands reads. The zero value is the default of each.
 type Limits struct {
-	// Depth is how many times a script may hold a further script for sh -c or eval; 0 or less means 8.
+	// Depth is how many times a script may hold a further script, for sh -c or eval or in a shell's
+	// heredoc; 0 or less means 8.
 	Depth int
 	// Bytes is the longest line read; 0 or less means 256 KiB. All the scripts read for one line,
 	// the line among them, are held to Bytes times one more than Depth.
@@ -103,7 +108,13 @@ type reader struct {
 // nice, timeout, sudo and doas, each known by its base name, with their options. A wrapper with no
 // command after it is given as written. The script of sh, bash, zsh, dash, ksh, rbash, ash or mksh
 // (or busybox sh) with -c, the words of eval, and the action of trap, are read as Bash in turn, and
-// their commands take the place of that command. Any other shell is given as its own words.
+// their commands take the place of that command.
+//
+// So are the heredoc or here-string that such a shell reads as its script: one with no -c that has
+// no operand, or has -s. It is the last redirect of the command's standard input, and a redirect on
+// a group or a loop around the command is not followed. When the heredoc's delimiter is not quoted
+// the shell expands the body first, and a word that holds an expansion is not literal. Any other
+// shell is given as its own words.
 //
 // A line it cannot read is ErrUnparsed, and no command is returned with it.
 func Commands(line string, l Limits) ([]Command, error) {
@@ -149,17 +160,23 @@ func (r *reader) read(s script, depth int) error {
 	}
 	// timed are the calls that follow the shell's own time word.
 	timed := map[syntax.Command]bool{}
+	// fed are the heredocs and here-strings that commands read.
+	fed := map[syntax.Command]*syntax.Redirect{}
 	syntax.Walk(file, func(n syntax.Node) bool {
 		if err != nil {
 			return false
 		}
 		switch n := n.(type) {
+		case *syntax.Stmt:
+			if h := input(n.Redirs); h != nil {
+				fed[n.Cmd] = h
+			}
 		case *syntax.TimeClause:
 			if n.Stmt != nil {
 				timed[n.Stmt.Cmd] = true
 			}
 		case *syntax.CallExpr:
-			err = r.call(s, n, timed[n], depth)
+			err = r.call(s, n, timed[n], fed[n], depth)
 		case *syntax.DeclClause:
 			err = r.declaration(s, n)
 		}
@@ -169,7 +186,7 @@ func (r *reader) read(s script, depth int) error {
 }
 
 // call adds what one simple command of s runs.
-func (r *reader) call(s script, c *syntax.CallExpr, timed bool, depth int) error {
+func (r *reader) call(s script, c *syntax.CallExpr, timed bool, fed *syntax.Redirect, depth int) error {
 	if len(c.Args) == 0 {
 		return nil
 	}
@@ -191,6 +208,13 @@ func (r *reader) call(s script, c *syntax.CallExpr, timed bool, depth int) error
 	if inner, ok := scriptOf(words); ok {
 		return r.read(inner, depth+1)
 	}
+	if fed != nil && readsInput(words) {
+		inner, err := feed(s, fed)
+		if err != nil {
+			return err
+		}
+		return r.read(inner, depth+1)
+	}
 	r.add(words)
 	return nil
 }
@@ -207,16 +231,10 @@ func (r *reader) add(words []word) {
 // scriptOf is the script the command words hands to a shell to read: that of sh -c and its like
 // (busybox sh -c too), the words of eval joined by one space, or the action of trap.
 func scriptOf(words []word) (script, bool) {
+	if args, ok := shellArgs(words); ok {
+		return dashC(args)
+	}
 	switch path.Base(words[0].text) {
-	case "sh", "bash", "zsh", "dash", "ksh", "rbash", "ash", "mksh":
-		return dashC(words[1:])
-	case "busybox":
-		if len(words) > 1 {
-			switch path.Base(words[1].text) {
-			case "sh", "ash", "bash":
-				return dashC(words[2:])
-			}
-		}
 	case "trap":
 		// trap [--] action sigspec...: a lone word runs nothing, nor does a lone -. Any other first word is
 		// the action, one that starts with a dash too: zsh's trap has no options, so -x; git push runs there.
@@ -257,11 +275,46 @@ func joined(words []word) script {
 	return script{text: b.String(), expanded: expanded}
 }
 
+// shellArgs are the arguments of the shell words runs, if it runs one.
+func shellArgs(words []word) ([]word, bool) {
+	switch path.Base(words[0].text) {
+	case "sh", "bash", "zsh", "dash", "ksh", "rbash", "ash", "mksh":
+		return words[1:], true
+	case "busybox":
+		if len(words) > 1 {
+			switch path.Base(words[1].text) {
+			case "sh", "ash", "bash":
+				return words[2:], true
+			}
+		}
+	}
+	return nil, false
+}
+
+// readsInput says whether words is a shell that reads its standard input as its script: one with no
+// -c that has -s or no operand.
+func readsInput(words []word) bool {
+	args, ok := shellArgs(words)
+	if !ok {
+		return false
+	}
+	command, stdin, operand := options(args)
+	return !command && (stdin || operand >= len(args))
+}
+
 // dashC is the script among a shell's arguments: the first word after its option words, when one of
 // those is a cluster of short options that holds c.
 func dashC(args []word) (script, bool) {
-	command := false
-	i := 0
+	command, _, i := options(args)
+	if !command || i >= len(args) {
+		return script{}, false
+	}
+	return args[i].script(), true
+}
+
+// options reads a shell's option words: whether a cluster of short options among them holds c or s,
+// and the index of the first operand, which is len(args) or more when there is none.
+func options(args []word) (command, stdin bool, i int) {
 	for i < len(args) {
 		a := args[i].text
 		if a == "--" || a == "-" {
@@ -279,11 +332,9 @@ func dashC(args []word) (script, bool) {
 			continue
 		}
 		command = command || (a[0] == '-' && strings.Contains(a, "c"))
+		stdin = stdin || (a[0] == '-' && strings.Contains(a, "s"))
 		// Each o and O takes a word of its own: the option's name.
 		i += strings.Count(a, "o") + strings.Count(a, "O")
 	}
-	if !command || i >= len(args) {
-		return script{}, false
-	}
-	return args[i].script(), true
+	return command, stdin, i
 }

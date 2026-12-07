@@ -1,0 +1,3 @@
+kind: Added
+body: "`shell/bash`: `Commands` reads the heredoc or here-string that a shell takes as its script, where it gave the bare shell before."
+time: 2026-12-07T09:45:00Z
