@@ -50,16 +50,16 @@ func contractStep(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	}
 	api, err := os.OpenRoot("api")
 	if err != nil {
-		return err
+		return fmt.Errorf("opening api: %w", err)
 	}
 	defer closeRoot(api, stderr)
 	declared, err := api.ReadFile("breaks/" + base + ".contract.txt")
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+		return fmt.Errorf("reading the declared breaks: %w", err)
 	}
 	dir, err := os.MkdirTemp("", "go-shell-gate-contract-")
 	if err != nil {
-		return err
+		return fmt.Errorf("the contract's folder: %w", err)
 	}
 	defer func() {
 		if err := os.RemoveAll(dir); err != nil {
@@ -68,14 +68,14 @@ func contractStep(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	}()
 	temp, err := os.OpenRoot(dir)
 	if err != nil {
-		return err
+		return fmt.Errorf("opening the contract's folder: %w", err)
 	}
 	defer closeRoot(temp, stderr)
 	if err := temp.WriteFile("old", []byte(old), 0o600); err != nil {
-		return err
+		return fmt.Errorf("writing the old contract: %w", err)
 	}
 	if err := temp.WriteFile("declared", declared, 0o600); err != nil {
-		return err
+		return fmt.Errorf("writing the declared breaks: %w", err)
 	}
 	files := []string{filepath.Join(dir, "old"), filepath.Join("api", "contract.txt"), filepath.Join(dir, "declared")}
 	c := command(ctx, []string{"CGO_ENABLED=0"}, "go", append([]string{"run", "./internal/contract/removed", base}, files...)...)

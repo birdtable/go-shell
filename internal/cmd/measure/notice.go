@@ -111,7 +111,10 @@ func buildModules(in io.Reader, self string) ([][2]string, bool, error) {
 			out = append(out, m)
 		}
 	}
-	return out, sawSelf, s.Err()
+	if err := s.Err(); err != nil {
+		return out, sawSelf, fmt.Errorf("measure notice-check reading go list: %w", err)
+	}
+	return out, sawSelf, nil
 }
 
 // named is whether prose, NOTICE with each run of white space one space, names m's path then its

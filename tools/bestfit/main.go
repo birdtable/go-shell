@@ -33,14 +33,14 @@ func main() {
 func run() error {
 	hits, err := bestfit.Hits()
 	if err != nil {
-		return err
+		return fmt.Errorf("reading the code pages: %w", err)
 	}
 	src, n, err := table(hits)
 	if err != nil {
 		return err
 	}
 	if err := os.WriteFile(out, src, 0o600); err != nil {
-		return err
+		return fmt.Errorf("writing the table: %w", err)
 	}
 	fmt.Printf("%s: %d runes\n", out, n)
 	return nil

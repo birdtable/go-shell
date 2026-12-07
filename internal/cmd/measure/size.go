@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"io/fs"
 	"strings"
 )
@@ -34,12 +35,15 @@ func Size(fsys fs.FS) (int, error) {
 		}
 		b, err := fs.ReadFile(fsys, name)
 		if err != nil {
-			return err
+			return fmt.Errorf("reading a file to count: %w", err)
 		}
 		total += bytes.Count(b, []byte("\n"))
 		return nil
 	})
-	return total, err
+	if err != nil {
+		return total, fmt.Errorf("counting the module's lines: %w", err)
+	}
+	return total, nil
 }
 
 // nested says whether the folder name, a path from the module's root, holds a go.mod of its own: it is

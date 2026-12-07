@@ -887,4 +887,27 @@ linters:
       - path: (^|/)tools/gate/[^/]+\.go$
         linters: [errcheck]
         text: "Error return value of `fmt\\.Fprint(f|ln)?` is not checked"
+      # arch.ports.24: shell's Windows tests hand cmd.exe a command line as it is written, which only
+      # syscall.SysProcAttr's CmdLine does, and the module takes no golang.org/x/sys.
+      - path: ^shell/(cmd|windows)_windows_test\.go$
+        linters: [depguard]
+        text: "arch\\.ports\\.24:"
+      # arch.ports.24: internal/bestfit asks kernel32 which runes a code page best-fits, through the
+      # standard library's syscall, so the module takes no golang.org/x/sys.
+      - path: ^internal/bestfit/scan_windows\.go$
+        linters: [depguard]
+        text: "arch\\.ports\\.24:"
+      # arch.ports.24: internal/hookfiles' hook test holds syscall.ForkLock while it writes a program
+      # it then starts, so no other test's child holds the file open.
+      - path: ^internal/hookfiles/run_other_test\.go$
+        linters: [depguard]
+        text: "arch\\.ports\\.24:"
+      # arch.ports.24, go.concurrency.4: tools/gate's main ends its context on SIGTERM as on an
+      # interrupt, so a stopped tier stops its tools; there is no kit's Main for it to use.
+      - path: (^|/)tools/gate/main\.go$
+        linters: [depguard]
+        text: "arch\\.ports\\.24:"
+      - path: (^|/)tools/gate/main\.go$
+        linters: [forbidigo]
+        text: "go\\.concurrency\\.4:"
 # slot overrides end

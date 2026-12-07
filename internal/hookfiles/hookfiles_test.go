@@ -1,6 +1,7 @@
 package hookfiles
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -39,7 +40,7 @@ type row struct {
 func strays(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("reading the hooks folder: %w", err)
 	}
 	var out []string
 	named := map[string]bool{}

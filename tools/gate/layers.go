@@ -33,7 +33,7 @@ func wants(fsys fs.FS, root string) ([]string, error) {
 		}
 		b, err := fs.ReadFile(fsys, name)
 		if err != nil {
-			return err
+			return fmt.Errorf("reading a planted file: %w", err)
 		}
 		n := 0
 		for line := range strings.Lines(string(b)) {
@@ -45,7 +45,10 @@ func wants(fsys fs.FS, root string) ([]string, error) {
 		return nil
 	})
 	slices.Sort(out)
-	return out, err
+	if err != nil {
+		return out, fmt.Errorf("the want lines under %s: %w", root, err)
+	}
+	return out, nil
 }
 
 // folders is the folders the want lines are in, each once, sorted.
@@ -188,7 +191,7 @@ func layersStep(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	dirs := folders(want)
 	yaml, err := os.ReadFile("layers.yaml")
 	if err != nil {
-		return err
+		return fmt.Errorf("reading the layer rows: %w", err)
 	}
 	rs := rows(string(yaml))
 	for _, r := range rs {
@@ -203,7 +206,7 @@ func layersStep(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	}
 	golangci, err := os.ReadFile(".golangci.yml")
 	if err != nil {
-		return err
+		return fmt.Errorf("reading the lint config: %w", err)
 	}
 	code, tests, norow := rules(string(golangci))
 	for _, set := range []struct {
