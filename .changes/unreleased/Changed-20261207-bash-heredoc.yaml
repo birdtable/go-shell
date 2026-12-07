@@ -1,3 +1,0 @@
-kind: Changed
-body: "`shell/bash`: `Commands` reads as Bash the heredoc or here-string that a shell takes as its script, `/dev/stdin` among its operands, and also, as not literal, behind an operand that is not literal. It gave the bare shell before. Every other heredoc stays data."
-time: 2026-12-07T09:45:00Z

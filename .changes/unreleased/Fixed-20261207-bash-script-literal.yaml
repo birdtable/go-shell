@@ -1,3 +1,0 @@
-kind: Fixed
-body: "`shell/bash`: `Literal` is false for a word of a script (`sh -c`, `eval`, `trap`) that holds what the shell around it expands, single quotes in the script notwithstanding."
-time: 2026-12-07T09:40:00Z
