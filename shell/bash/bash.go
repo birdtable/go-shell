@@ -331,7 +331,7 @@ func readsInput(words []word) (reads, may bool) {
 	i := o.operand
 	switch {
 	// After -- or - an operand is no option, so with -s it changes nothing.
-	case !o.sure || (i < len(args) && !args[i].literal && !(o.stdin && o.ended)):
+	case !o.sure || (i < len(args) && !args[i].literal && (!o.stdin || !o.ended)):
 		return false, true
 	case o.command:
 		return false, false
@@ -381,24 +381,7 @@ func options(args []word) shellOptions {
 		if len(a) < 2 || (a[0] != '-' && a[0] != '+') {
 			break
 		}
-		next := i + 1
-		if strings.HasPrefix(a, "--") {
-			switch a {
-			// bash's two that take a word, and zsh's.
-			case "--rcfile", "--init-file", "--emulate":
-				next++
-			case "--debug", "--debugger", "--dump-po-strings", "--dump-strings", "--help", "--login",
-				"--noediting", "--noprofile", "--norc", "--posix", "--pretty-print", "--restricted",
-				"--verbose", "--version":
-			default:
-				o.sure = false
-			}
-		} else {
-			o.command = o.command || (a[0] == '-' && strings.Contains(a, "c"))
-			o.stdin = o.stdin || (a[0] == '-' && strings.Contains(a, "s"))
-			// Each o and O takes a word of its own: the option's name.
-			next += strings.Count(a, "o") + strings.Count(a, "O")
-		}
+		next := i + 1 + o.option(a)
 		for ; i < next && i < len(args); i++ {
 			o.sure = o.sure && args[i].literal
 		}
@@ -406,4 +389,25 @@ func options(args []word) shellOptions {
 	}
 	o.operand = i
 	return o
+}
+
+// option reads the option word a into o, and says how many of the words after it a takes.
+func (o *shellOptions) option(a string) int {
+	if strings.HasPrefix(a, "--") {
+		switch a {
+		// bash's two that take a word, and zsh's.
+		case "--rcfile", "--init-file", "--emulate":
+			return 1
+		case "--debug", "--debugger", "--dump-po-strings", "--dump-strings", "--help", "--login",
+			"--noediting", "--noprofile", "--norc", "--posix", "--pretty-print", "--restricted",
+			"--verbose", "--version":
+		default:
+			o.sure = false
+		}
+		return 0
+	}
+	o.command = o.command || (a[0] == '-' && strings.Contains(a, "c"))
+	o.stdin = o.stdin || (a[0] == '-' && strings.Contains(a, "s"))
+	// Each o and O takes a word of its own: the option's name.
+	return strings.Count(a, "o") + strings.Count(a, "O")
 }
