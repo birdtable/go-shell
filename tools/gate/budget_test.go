@@ -31,7 +31,7 @@ func TestBudgetRefusesATierStepOrRunItDoesNotKnow(t *testing.T) {
 }
 
 // What it costs when this fails: a tier is held to another kind of host's budget, a release session
-// goes unheld, or a hosted runner, whose job's timeout holds it, fails on a session's budget or, as a
+// goes unheld, or a hosted runner, whose step's timeout holds it, fails on a session's budget or, as a
 // hosted macOS runner is darwin-arm64, on the named host's.
 func TestEndRowIsTheHostsOwn(t *testing.T) {
 	t.Parallel()
