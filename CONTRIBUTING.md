@@ -31,7 +31,8 @@ go tool -modfile=tools/task.mod task release    # every test and every check, as
 - `release` runs every test and every check, the module audit and licences among them.
 
 For every pull request CI runs the tests on Linux, macOS and Windows, with the race detector on
-Linux, and one checks job on Linux (`.github/workflows/test.yml`). That job runs `task ci`, with
+Linux, and one checks job on Linux (`.github/workflows/test.yml`; the tests run in the shared
+`birdtable/ci` go-lib workflow it calls). The checks job runs `task ci`, with
 `GOOS` set for each system: lint, `task api` (which holds the exported names to `api/`), the size
 ceiling, the layers, `task notice-check` (which holds `NOTICE` to the modules of the build, so a
 change to `go.mod` names its module in `NOTICE` too) and the release tier's other checks. Once a
