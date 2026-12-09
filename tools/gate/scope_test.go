@@ -66,6 +66,7 @@ func TestScopeRunsEveryJobOnALongListThatHoldsCodeAndSkipsOnlyTheChangelog(t *te
 		{"only the changelog", "pull_request", []string{"CHANGELOG.md", ".changes/unreleased/Added-20261209-120000.yaml"}, "code=false"},
 		{"only the changelog's paths, 3000 of them", "pull_request", append([]string{"CHANGELOG.md"}, paths(".changes/unreleased", 3000)...), "code=false"},
 		{"only a mark", "pull_request", []string{"docs/mark/x.svg"}, "code=false"},
+		{"a go file under docs/mark", "pull_request", []string{"docs/mark/x.go"}, "code=true"},
 		{"only a png at the root", "pull_request", []string{"x.png"}, "code=false"},
 		{"an image in testdata", "pull_request", []string{"ui/testdata/x.svg"}, "code=true"},
 		{"an image and a go file", "pull_request", []string{"docs/mark/x.svg", "shell/shell.go"}, "code=true"},
