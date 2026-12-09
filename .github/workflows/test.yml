@@ -1,16 +1,12 @@
-# The merge gate, on GitHub's hosted runners: every pull request, and by hand. go vet and go test run
-# on Linux, macOS and Windows, with the race detector on Linux alone, and one checks job on Linux runs
-# task ci and gragas check. No push runs it, a tag's neither: release-tier.yml checks that a pull
-# request's green run has the tree to be tagged. govulncheck, arm64, the Intel Mac, repeated runs,
-# fuzzing and task ci on Windows are daily.yml's. A push from a machine runs only hooks/pre-push,
-# which checks what would leave (hatch leak) and gofmt (hatch fmt), and tests nothing, so these jobs
-# are where a change is tested. The organization's repositories share five macOS jobs at once, so the
-# run holds one. It holds no secret, and its token reads the repository's contents alone. Every module
-# is fetched through the public Go module proxy, as a program that imports go-shell fetches them, and
-# nothing is kept in the Actions cache.
-#
-# Each job holds 180 minutes, a cap on a hung runner, and each step that runs a test or a tool holds
-# its own tighter limit, which counts its running time alone.
+# The merge gate, on GitHub's hosted runners: every pull request, and by hand. The ci job is
+# birdtable/ci's shared go-lib workflow: go vet and go test on Linux, macOS and Windows, with the
+# race detector on Linux alone. One checks job on Linux runs task ci and gragas check. No push runs
+# it, a tag's neither: release-tier.yml checks that a pull request's green run has the tree to be
+# tagged. govulncheck, arm64, the Intel Mac, repeated runs, fuzzing and task ci on Windows are
+# daily.yml's. A push from a machine runs only hooks/pre-push, which checks what would leave (hatch
+# leak) and gofmt (hatch fmt), and tests nothing, so these jobs are where a change is tested. The
+# run holds no secret, its token reads the repository's contents alone, and nothing is kept in the
+# Actions cache.
 name: test
 
 on:
@@ -69,72 +65,19 @@ jobs:
           echo "changed files: ${files:-(not a pull request)}; code=$code"
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
-  test:
+  # Every system on every run, pull requests included: select off tests every package, and draft full
+  # runs a draft as any other pull request.
+  ci:
     needs: scope
     if: ${{ needs.scope.outputs.code == 'true' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # Every system on every run, pull requests included: the push from a machine tests nothing,
-        # so a pull request is tested on Linux, macOS and Windows at its own head.
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 180
-    # No GOFLAGS or GOPROXY: go's defaults, -mod=readonly and the public proxy, so a go.mod or go.sum
-    # that needs tidying is refused here rather than quietly changed on the runner.
-    defaults:
-      run:
-        shell: bash
-    steps:
-      # The whole history and its tags, not one commit, as the checks job reads it.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: go vet
-        timeout-minutes: 30
-        run: go vet ./...
-      # go test runs in shuffled order and never from the test cache, with the race detector on Linux
-      # alone, and writes its events as JSON for the step after it to count.
-      - name: go test
-        id: test
-        timeout-minutes: 30
-        run: |
-          race=
-          if [ "$RUNNER_OS" = Linux ]; then
-            race=-race
-          fi
-          echo "GO_TEST_RACE=${race:-off}" >> "$GITHUB_ENV"
-          go test -json $race -shuffle=on -count=1 ./... > "$RUNNER_TEMP/go-test.json"
-      # Counts the passed, failed and skipped tests into the log and the job summary, prints each
-      # failed or skipped test's own output, and is red on any failure and on any skip: a test that
-      # skips on a runner proves nothing there. No test is left out by -skip: no test of this module
-      # runs the repo's own tooling, which lives in tools/gate, a module of its own.
-      - name: test counts
-        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        timeout-minutes: 5
-        env:
-          TEST_OUTCOME: ${{ steps.test.outcome }}
-        run: |
-          events="$RUNNER_TEMP/go-test.json"
-          count() { jq -R -n --arg a "$1" '[inputs | fromjson? | select(.Test != null and .Action == $a)] | length' "$events" | tr -d '\r'; }
-          passed=$(count pass)
-          failed=$(count fail)
-          skipped=$(count skip)
-          jq -R -n -r '[inputs | fromjson? | select(.Test != null)] as $e
-            | ($e | map(select(.Action == "fail" or .Action == "skip") | .Package + " " + .Test)) as $bad
-            | $e[] | select(.Action == "output") | select((.Package + " " + .Test) as $k | any($bad[]; . == $k)) | .Output' "$events" | tr -d '\r'
-          jq -R -n -r '[inputs | fromjson? | select(.Test == null and .Action == "fail")] | .[] | "FAIL " + .Package' "$events" | tr -d '\r'
-          line="tests: $passed passed, $failed failed, $skipped skipped (race $GO_TEST_RACE)"
-          echo "$line"
-          echo "$line" >> "$GITHUB_STEP_SUMMARY"
-          if [ "$TEST_OUTCOME" != success ] || [ "$failed" -ne 0 ] || [ "$skipped" -ne 0 ] || [ "$passed" -eq 0 ]; then
-            exit 1
-          fi
+    uses: birdtable/ci/.github/workflows/go-lib.yml@main
+    with:
+      select: 'off'
+      no-test-packages: '["github.com/birdtable/go-shell/internal/bestfit", "github.com/birdtable/go-shell/tools/bestfit"]'
+      # The checks job below runs gragas check, and is red on a finding.
+      gragas: 'off'
+      cache: 'off'
+      draft: full
 
   # checks is task ci, then gragas check. task ci is the release tier's members but test, vuln and
   # secrets-staged, which reads staged files and has none here; go-task starts them together. vet,
@@ -225,26 +168,15 @@ jobs:
           go tool -modfile=tools/gragas.mod gragas check --plain
 
   # verdict is the run's one answer, the check main requires beside public-text: it runs whatever
-  # happened to the others and is red unless every one of them is green. No job here is skipped by
-  # design, so a skipped or cancelled one is red too. A new job of this workflow joins needs.
+  # happened to the others and is red unless every one of them is green. A change of the changelog
+  # or of images alone skips ci and checks by design. A new job of this workflow joins needs.
   verdict:
     if: ${{ always() }}
-    needs: [scope, test, checks]
+    needs: [scope, ci, checks]
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 10
     steps:
-      - name: every job of the run is green
-        timeout-minutes: 5
-        shell: bash
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-          SCOPE: ${{ needs.scope.result }}
-          CODE: ${{ needs.scope.outputs.code }}
-        run: |
-          if [ "$CODE" = false ] && [ "$SCOPE" = success ]; then
-            echo "only the changelog changed: no other job ran"; exit 0
-          fi
-          echo "results of test and checks: $RESULTS"
-          for r in $RESULTS; do
-            if [ "$r" != success ]; then exit 1; fi
-          done
+      - uses: birdtable/ci/actions/verdict@abee660db6d86480e63d2519a4b0cd3f7f4935eb # main
+        with:
+          needs: ${{ toJSON(needs) }}
+          may-skip: ${{ needs.scope.outputs.code == 'false' && '["ci","checks"]' || '[]' }}

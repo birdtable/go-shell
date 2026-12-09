@@ -194,7 +194,7 @@ jobs:
           COUNT: ${{ inputs.count }}
         run: go test -run="$TEST" -count="$COUNT" -timeout 40m ./...
 
-  # govulncheck over each module of the repo, for each system test.yml's test job runs on. A standard
+  # govulncheck over each module of the repo, for each system test.yml's tests run on. A standard
   # library advisory can reach one system alone (GO-2026-6604 reached Windows alone), and govulncheck
   # reads the files GOOS and GOARCH select, as go build does, so each system has a job of its own, on
   # Linux: linux/amd64, darwin/arm64 and windows/amd64. Neither module has a cgo file, and darwin's
@@ -220,7 +220,7 @@ jobs:
         shell: bash
     # The standard library govulncheck checks is the toolchain's that runs it. With GOTOOLCHAIN
     # local in its environment, setup-go installs the version of go.mod's go line, never of a
-    # toolchain line go.mod may hold (test.yml's test job takes that one), and local holds every go
+    # toolchain line go.mod may hold (a pull request's tests take that one), and local holds every go
     # command here to it, not to one that tools/govulncheck.mod's own toolchain line would switch
     # to. So this job checks the go line's standard library, a caller's floor: a fix in a later
     # toolchain clears it only once the go line moves to that version, and a toolchain line alone
