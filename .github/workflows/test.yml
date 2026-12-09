@@ -49,7 +49,8 @@ jobs:
           code=true
           if [ "$EVENT" = pull_request ]; then
             # The pull request's merge commit against its first parent, main: exactly what the pull request changes.
-            files=$(git diff --name-only HEAD^1 HEAD) || files=
+            # --no-renames: git names only the new path of a rename, so a code file moved under .changes/ would read as the changelog.
+            files=$(git diff --no-renames --name-only HEAD^1 HEAD) || files=
             # A here-string, not a pipe: under pipefail, grep -q leaves at the first code path and printf, still
             # writing a long list, dies on the closed pipe, which read as "only the changelog" and skipped every job.
             if [ -n "$files" ] && ! grep -qvE '^(CHANGELOG\.md|\.changes/.+)$' <<<"$files"; then

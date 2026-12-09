@@ -93,3 +93,49 @@ func TestScopeRunsEveryJobOnALongListThatHoldsCodeAndSkipsOnlyTheChangelog(t *te
 		})
 	}
 }
+
+// gitIn runs git in dir with an identity and no signing, and fails the test on any error.
+func gitIn(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	full := append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)
+	cmd := command(context.Background(), nil, "git", full...)
+	cmd.Dir = dir
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, b)
+	}
+}
+
+// What it costs when this fails: git diff --name-only names only the new path of a rename, so a code
+// file moved under .changes/ reads as a changelog change, and the pull request's run has no test, no
+// lint and a green verdict. It runs the step's own script on a scratch repository's merge commit.
+func TestScopeRunsEveryJobForACodeFileMovedUnderChanges(t *testing.T) {
+	t.Parallel()
+	script := diffStep(t)
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	gitIn(t, dir, "init", "-q")
+	for name, text := range map[string]string{"a.go": "package a\n", "CHANGELOG.md": "first\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "main")
+	if err := os.MkdirAll(filepath.Join(dir, ".changes"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "mv", "a.go", ".changes/a.go")
+	gitIn(t, dir, "commit", "-q", "-m", "pull request")
+	cmd := command(context.Background(), []string{"EVENT=pull_request", "GITHUB_OUTPUT=/dev/stdout"}, bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("the step failed: %v", err)
+	}
+	if !strings.Contains(string(out), "\ncode=true\n") {
+		t.Errorf("the step did not write code=true for a code file renamed under .changes/: %s", out)
+	}
+}
