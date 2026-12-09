@@ -100,6 +100,42 @@ func TestScopeRunsEveryJobOnALongListThatHoldsCodeAndSkipsOnlyTheChangelog(t *te
 	}
 }
 
+// What it costs when this fails: an awk that errors (exit 2) reads as "no code", code comes out false,
+// and every job but verdict is skipped on a pull request that may change code. It runs the step's own
+// script with an awk stand-in that fails with each exit but 0 and 1 and expects code=true, and with one
+// that exits 1 on a changelog-only list to show the stand-in is what moves the result.
+func TestScopeRunsEveryJobWhenAwkErrors(t *testing.T) {
+	t.Parallel()
+	script := diffStep(t)
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		awk  string
+		want string
+	}{
+		{"awk exits 2", "return 2", "code=true"},
+		{"awk exits 127", "return 127", "code=true"},
+		{"awk exits 1, no code", "cat >/dev/null; return 1", "code=false"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			stub := "git() { cat; }\nawk() { " + c.awk + "; }\n" + script
+			cmd := command(context.Background(), []string{"EVENT=pull_request", "GITHUB_OUTPUT=/dev/stdout"}, bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", stub)
+			cmd.Stdin = strings.NewReader("CHANGELOG.md\n")
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("the step failed: %v", err)
+			}
+			if !strings.Contains(string(out), "\n"+c.want+"\n") {
+				t.Errorf("the step wrote %q, and want %q", out, c.want)
+			}
+		})
+	}
+}
+
 // gitIn runs git in dir with an identity and no signing, and fails the test on any error.
 func gitIn(t *testing.T, dir string, args ...string) {
 	t.Helper()
