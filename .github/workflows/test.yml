@@ -27,8 +27,10 @@ permissions:
   contents: read
 
 jobs:
-  # A pull request that changes only the changelog (CHANGELOG.md, .changes/) runs no other job, and verdict passes it:
-  # text can't break a build, and the release tier proves the tagged tree on every system. Anything else runs every job.
+  # A pull request that changes only the changelog (CHANGELOG.md, .changes/) or images (any svg, png, jpg,
+  # jpeg, gif or webp outside a testdata/ folder) runs no other job, and verdict passes it: text and pictures
+  # can't break a build, and the release tier proves the tagged tree on every system. Anything else, other docs and
+  # *.md included, runs every job.
   scope:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -51,10 +53,17 @@ jobs:
             # The pull request's merge commit against its first parent, main: exactly what the pull request changes.
             # --no-renames: git names only the new path of a rename, so a code file moved under .changes/ would read as the changelog.
             files=$(git diff --no-renames --name-only HEAD^1 HEAD) || files=
-            # A here-string, not a pipe: under pipefail, grep -q leaves at the first code path and printf, still
-            # writing a long list, dies on the closed pipe, which read as "only the changelog" and skipped every job.
-            if [ -n "$files" ] && ! grep -qvE '^(CHANGELOG\.md|\.changes/.+)$' <<<"$files"; then
-              code=false
+            # One awk over the whole list, fed by a here-string, not a pipe: under pipefail, grep -q leaves at the first
+            # code path and printf, still writing a long list, dies on the closed pipe, which read as "only the changelog"
+            # and skipped every job. awk reads it all and exits 0 when a code path is there. ERE has no negation, so an
+            # image is two conditions: an image extension, and not under a testdata/ folder. Its exit is read whole: 0 is
+            # code, 1 is no code, and anything else, an awk that errors, is code too, so an error never skips the tests.
+            found=0
+            if [ -n "$files" ]; then
+              awk '!/^(CHANGELOG\.md|\.changes\/.+)$/ && !(/\.(svg|png|jpe?g|gif|webp)$/ && !/(^|\/)testdata\//) {c=1} END {exit !c}' <<<"$files" || found=$?
+              if [ "$found" -eq 1 ]; then
+                code=false
+              fi
             fi
           fi
           echo "changed files: ${files:-(not a pull request)}; code=$code"
