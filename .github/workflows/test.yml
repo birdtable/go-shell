@@ -62,7 +62,7 @@ jobs:
       cache: 'off'
       draft: full
       build-targets: '["darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64", "windows/amd64", "windows/arm64"]'
-      extra-checks: '["ci-checks"]'
+      extra-checks: '[{"task":"ci-checks", "paths":["**"]}]'
   verdict:
     if: always()
     needs: [scope, ci]
