@@ -43,6 +43,8 @@ jobs:
       # Both are programs run to write or check a table, with no test file.
       no-test-packages: '["github.com/birdtable/go-shell/internal/bestfit", "github.com/birdtable/go-shell/tools/bestfit"]'
       lint-task: lint
+      # go vet and go build of both modules for each system.
+      build-targets: '["linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64", "windows/arm64"]'
       # The api gates compare with the last tag.
       fetch-depth: 0
       extra-checks: '["gate-lint", "layers", "api", "licenses", "notice-check", "size", "changelog"]'
