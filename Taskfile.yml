@@ -309,13 +309,6 @@ tasks:
     deps: [fmt, vet, lint, gate-vet, gate-lint, layers, workflows, secrets-staged, taskfile, build, api, test, secrets, vuln, verify, licenses, notice-check, size, changelog]
 
   # The jobs birdtable/ci tools/callers moved out of the workflows, each run by go-lib's extra-checks.
-  ci-gragas:
-    desc: 'the old gragas check step: the pinned rulebook, docs and agents parts included'
-    env:
-      GOPROXY: 'https://proxy.golang.org'
-    cmds:
-      - bash .github/ci/ci-gragas.sh
-
   ci-checks:
     desc: 'test.yml''s checks job, as birdtable/ci tools/callers moved it'
     env:
