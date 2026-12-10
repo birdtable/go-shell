@@ -309,39 +309,6 @@ tasks:
     deps: [fmt, vet, lint, gate-vet, gate-lint, layers, workflows, secrets-staged, taskfile, build, api, test, secrets, vuln, verify, licenses, notice-check, size, changelog]
 
   # The jobs birdtable/ci tools/callers moved out of the workflows, each run by go-lib's extra-checks.
-  nightly-checks-windows:
-    desc: 'daily.yml''s checks-windows job, as birdtable/ci tools/callers moved it'
-    cmds:
-      - |
-        go mod download
-        go -C tools/gate mod download
-        for m in tools/*.mod; do
-          go tool -modfile="$m" -n "$(basename "$m" .mod)" > /dev/null
-        done
-        for t in golangci-lint apidiff apigate; do
-          CGO_ENABLED=0 go tool -modfile="tools/$t.mod" -n "$t" > /dev/null
-        done
-        usage() {
-          if out=$(CGO_ENABLED=0 "$@" 2>&1); then
-            return 0
-          fi
-          case $out in
-            "gate: a step is the first argument"* | "measure takes one word"* | "usage: removed"*) ;;
-            *) printf '%s\n' "$out"; return 1 ;;
-          esac
-        }
-        usage go -C tools/gate run .
-        usage go run ./internal/cmd/measure
-        usage go run ./internal/contract/removed
-        mkdir -p "$RUNNER_TEMP/warm"
-        CGO_ENABLED=0 go -C tools/gate test -c -o "$RUNNER_TEMP/warm/" ./...
-        for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-          CGO_ENABLED=0 GOOS=${p%/*} GOARCH=${p#*/} go build std ./...
-          CGO_ENABLED=0 GOOS=${p%/*} GOARCH=${p#*/} go -C tools/gate build -o "$RUNNER_TEMP/warm/gate-${p%/*}-${p#*/}" .
-        done
-      - |
-        go tool -modfile=tools/task.mod task ci
-
   ci-checks:
     desc: 'test.yml''s checks job, as birdtable/ci tools/callers moved it'
     env:
@@ -376,8 +343,3 @@ tasks:
         done
       - |
         go tool -modfile=tools/task.mod task ci
-      - |
-        mkdir -p "$HOME/.config/gragas"
-        printf 'version: 1\nprograms:\n  git: %s\n' "$(command -v git)" > "$HOME/.config/gragas/settings.yaml"
-        go tool -modfile=tools/gragas.mod gragas fetch --apply
-        go tool -modfile=tools/gragas.mod gragas check --plain
