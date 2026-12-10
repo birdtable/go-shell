@@ -2,12 +2,14 @@
 # earlier jobs. What each job does and every setting: birdtable/ci docs/go-lib.md
 name: test
 on:
+  push:
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
   workflow_dispatch:
 concurrency:
-  group: test-${{ github.ref }}
-  cancel-in-progress: true
+  group: test-${{ github.event_name == 'push' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 permissions:
   contents: read
 jobs:
