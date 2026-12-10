@@ -52,7 +52,7 @@ jobs:
   ci:
     needs: scope
     if: ${{ needs.scope.outputs.code == 'true' }}
-    uses: birdtable/ci/.github/workflows/go-lib.yml@7edaf14b085603bf34c7c2fd045fd44cfe067d5a # main
+    uses: birdtable/ci/.github/workflows/go-lib.yml@7cdf144875f8465b2e891dfa0898b90b08fae51b # main
     with:
       select: 'off'
       no-test-packages: '["github.com/birdtable/go-shell/internal/bestfit", "github.com/birdtable/go-shell/tools/bestfit"]'
