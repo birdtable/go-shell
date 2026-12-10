@@ -1,32 +1,16 @@
-# The merge gate, on GitHub's hosted runners: every pull request, and by hand. The ci job is
-# birdtable/ci's shared go-lib workflow: go vet and go test on Linux, macOS and Windows, with the
-# race detector on Linux alone. One checks job on Linux runs task ci and gragas check. No push runs
-# it, a tag's neither: release-tier.yml checks that a pull request's green run has the tree to be
-# tagged. govulncheck, arm64, the Intel Mac, repeated runs, fuzzing and task ci on Windows are
-# daily.yml's. A push from a machine runs only hooks/pre-push, which checks what would leave (hatch
-# leak) and gofmt (hatch fmt), and tests nothing, so these jobs are where a change is tested. The
-# run holds no secret, its token reads the repository's contents alone, and nothing is kept in the
-# Actions cache.
+# .github/workflows/test.yml: the go-lib preset, written by birdtable/ci tools/callers from this file's
+# earlier jobs. What each job does and every setting: birdtable/ci docs/go-lib.md
 name: test
-
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   workflow_dispatch:
-
-# A newer push to the same pull request or branch cancels the run it supersedes, so that run's
-# runners go back to the pool.
 concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: true
-
 permissions:
   contents: read
-
 jobs:
-  # A pull request that changes only the changelog (CHANGELOG.md, .changes/) or images (any svg, png, jpg,
-  # jpeg, gif or webp outside a testdata/ folder) runs no other job, and verdict passes it: text and pictures
-  # can't break a build, and the release tier proves the tagged tree on every system. Anything else, other docs and
-  # *.md included, runs every job.
   scope:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -65,118 +49,28 @@ jobs:
           echo "changed files: ${files:-(not a pull request)}; code=$code"
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
-  # Every system on every run, pull requests included: select off tests every package, and draft full
-  # runs a draft as any other pull request.
   ci:
     needs: scope
     if: ${{ needs.scope.outputs.code == 'true' }}
-    uses: birdtable/ci/.github/workflows/go-lib.yml@main
+    uses: birdtable/ci/.github/workflows/go-lib.yml@7cdf144875f8465b2e891dfa0898b90b08fae51b # main
     with:
       select: 'off'
       no-test-packages: '["github.com/birdtable/go-shell/internal/bestfit", "github.com/birdtable/go-shell/tools/bestfit"]'
-      # The checks job below runs gragas check, and is red on a finding.
-      gragas: 'off'
+      gragas: blocking
+      # The checks, changelog and api among them, read history.
+      fetch-depth: 0
       cache: 'off'
       draft: full
-
-  # checks is task ci, then gragas check. task ci is the release tier's members but test, vuln and
-  # secrets-staged, which reads staged files and has none here; go-task starts them together. vet,
-  # build, lint, gate-vet, gate-lint, api, licenses and notice-check set GOOS for linux, darwin and
-  # windows, so one run on Linux checks all three. layers sets linux and windows, and lint's depguard
-  # holds darwin's files to the same rows. GOOS is not set around task ci, which would build task and
-  # each pinned tool for a system the runner cannot run. api reads the last tag, secrets the whole
-  # history and gragas the merge base with main, so the clone is whole; changelog parses every
-  # fragment in .changes/unreleased.
-  checks:
-    needs: scope
-    if: ${{ needs.scope.outputs.code == 'true' }}
-    name: checks (ubuntu-latest)
-    runs-on: ubuntu-latest
-    timeout-minutes: 180
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      # task ci's members each have a time limit sized for a warm cache, and go-task starts them
-      # together, so the first member to build on a cold runner pays for the whole build inside its
-      # own limit. This step does that build once, outside every limit, each part with the
-      # environment its members use, since CGO_ENABLED is part of a cached executable's key:
-      # - the modules, the root's and tools/gate's;
-      # - each pinned tool, as the Taskfile starts it, with the shell's CGO_ENABLED (task, actionlint,
-      #   changie, gitleaks, go-licenses), golangci-lint with CGO_ENABLED=0 as well, as tools/gate
-      #   starts it for lint, gate-lint and layers, and apidiff and apigate with it too (api);
-      # - the executables go run caches, with CGO_ENABLED=0: tools/gate (lint, gate-lint, layers,
-      #   build, notice-check, contract), internal/cmd/measure (size, and notice-check through the
-      #   gate) and internal/contract/removed (contract). Each is built by a run that only asks for
-      #   its usage, which it prints and runs no check; any other output, a build error among them,
-      #   fails the step;
-      # - tools/gate's test binary, with CGO_ENABLED=0, compiled and not run;
-      # - the standard library and the module for each system vet, build and gate-vet read.
-      # Nothing is kept between runs: the caches are this job's own.
-      - name: warm the module and build caches
-        timeout-minutes: 20
-        run: |
-          go mod download
-          go -C tools/gate mod download
-          for m in tools/*.mod; do
-            go tool -modfile="$m" -n "$(basename "$m" .mod)" > /dev/null
-          done
-          for t in golangci-lint apidiff apigate; do
-            CGO_ENABLED=0 go tool -modfile="tools/$t.mod" -n "$t" > /dev/null
-          done
-          usage() {
-            if out=$(CGO_ENABLED=0 "$@" 2>&1); then
-              return 0
-            fi
-            case $out in
-              "gate: a step is the first argument"* | "measure takes one word"* | "usage: removed"*) ;;
-              *) printf '%s\n' "$out"; return 1 ;;
-            esac
-          }
-          usage go -C tools/gate run .
-          usage go run ./internal/cmd/measure
-          usage go run ./internal/contract/removed
-          mkdir -p "$RUNNER_TEMP/warm"
-          CGO_ENABLED=0 go -C tools/gate test -c -o "$RUNNER_TEMP/warm/" ./...
-          for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-            CGO_ENABLED=0 GOOS=${p%/*} GOARCH=${p#*/} go build std ./...
-            CGO_ENABLED=0 GOOS=${p%/*} GOARCH=${p#*/} go -C tools/gate build -o "$RUNNER_TEMP/warm/gate-${p%/*}-${p#*/}" .
-          done
-      - name: fmt, vet, lint, gate-vet, gate-lint, layers, workflows, taskfile, build, api, secrets, verify, licenses, notice-check, size, changelog
-        timeout-minutes: 45
-        run: go tool -modfile=tools/task.mod task ci
-      # What gragas check finds against the rulebook .gragas/pin.yaml names. It runs after a red task
-      # ci too, so one run gives both lists. gragas reads the pinned rulebook through the git its
-      # settings file names by absolute path.
-      - name: gragas check
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-        env:
-          GOPROXY: https://proxy.golang.org
-        run: |
-          mkdir -p "$HOME/.config/gragas"
-          printf 'version: 1\nprograms:\n  git: %s\n' "$(command -v git)" > "$HOME/.config/gragas/settings.yaml"
-          go tool -modfile=tools/gragas.mod gragas fetch --apply
-          go tool -modfile=tools/gragas.mod gragas check --plain
-
-  # verdict is the run's one answer, the check main requires beside public-text: it runs whatever
-  # happened to the others and is red unless every one of them is green. A change of the changelog
-  # or of images alone skips ci and checks by design. A new job of this workflow joins needs.
+      build-targets: '["darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64", "windows/amd64", "windows/arm64"]'
+      extra-checks: '[{"task":"ci-checks", "paths":["**"]}]'
   verdict:
-    if: ${{ always() }}
-    needs: [scope, ci, checks]
+    if: always()
+    needs: [scope, ci]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
-      - uses: birdtable/ci/actions/verdict@abee660db6d86480e63d2519a4b0cd3f7f4935eb # main
+      # A commit of birdtable/ci's main, which Dependabot moves on.
+      - uses: birdtable/ci/actions/verdict@077c7642edae75468549a600da9e600842b5730e # main
         with:
           needs: ${{ toJSON(needs) }}
-          may-skip: ${{ needs.scope.outputs.code == 'false' && '["ci","checks"]' || '[]' }}
+          may-skip: ${{ needs.scope.outputs.code == 'false' && '["ci"]' || '[]' }}
