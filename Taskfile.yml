@@ -8,7 +8,8 @@ version: "3"
 # another, so none waits. The commit and release tiers' budget step is tools/gate's budget, which has
 # hatch budget hold the tier's elapsed seconds to its budget in budgets.yaml. The push tier tests
 # nothing and no step judges its time: it is hatch leak, what a push would publish, and hatch fmt,
-# and CI runs the tests and the release tier's checks on every pull request (.github/workflows/test.yml).
+# and CI runs the tests and the release tier's checks on every pull request (.github/workflows/test.yml, which
+# calls birdtable/ci).
 # hatch is pinned in tools/hatch.mod and called through go tool, as
 # test calls hatch tests.
 #
@@ -181,7 +182,7 @@ tasks:
         timeout: 2m
 
   # licenses reads the build of each system by GOOS, as vet and build do, so a dependency that one
-  # system alone imports is read on any host, and CI's checks job, which runs on Linux,
+  # system alone imports is read on any host, and CI, which runs it on Linux,
   # reads the darwin and windows builds too. go-licenses is built once for the host, with no GOOS set (go tool with
   # GOOS set would build it for that system), and then GOOS names the build it reads.
   licenses:
@@ -279,15 +280,14 @@ tasks:
       - cmd: '{{.TOOL}}/hatch.mod hatch fmt'
         timeout: 1m
 
-  # ci is what CI's checks job runs on Linux for every pull request, and daily on Windows, in place of
-  # the push tier's old members: the release tier's members but test, which is CI's test job, vuln, the
-  # daily govulncheck job, and secrets-staged, which reads staged files and has none there.
+  # ci runs by hand what CI runs beside its test jobs: the release tier's members but test, vuln and
+  # secrets-staged. CI itself runs them as birdtable/ci's jobs and, for go-shell's own, one extra check each.
   ci:
-    desc: the release tier's checks that CI's checks job runs, beside its test jobs
+    desc: the release tier's checks but test and vuln, by hand
     deps: [fmt, vet, lint, gate-vet, gate-lint, layers, workflows, taskfile, build, api, secrets, verify, licenses, notice-check, size, changelog]
 
-  # tag-checks is what .github/workflows/release-tier.yml runs at a commit to be tagged, after it finds
-  # the pull request's green run at that tree: it runs no test.
+  # tag-checks runs by hand the checks of a commit to be tagged. .github/workflows/release-tier.yml proves
+  # the tree and compares the API; NOTICE and the changelog are checked on every pull request.
   tag-checks:
     desc: the checks run again before a tag - every system and architecture built, the exported surface, NOTICE and the changelog
     deps: [build, api, notice-check, changelog]

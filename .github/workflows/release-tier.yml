@@ -1,15 +1,7 @@
-# What is checked at one commit before it is tagged, by hand alone: never on a push, a tag or a pull
-# request. It runs no test. The tests' proof is the pull request's run: the run fails unless a green
-# run of test.yml for a pull request has a head with this commit's tree, as a squash of an up to date
-# branch does. Then task tag-checks builds for every system and architecture and reads the exported
-# surface (apidiff), NOTICE and the changelog. It publishes nothing, makes no tag, uploads nothing and
-# holds no secret; its token reads the repository's contents and its Actions runs. Every module is
-# fetched through the public Go module proxy, as test.yml fetches them, and nothing is kept in the
-# Actions cache.
-#
-# The input sha is the commit, as its full 40-character sha. Anything else is refused by the first
-# step, before any checkout. The value reaches that step through its environment and the checkout
-# through its ref input, and is pasted into no script.
+# The release tier, a caller of birdtable/ci's go-release-proof.yml. It is dispatched by hand with the sha to prove. It
+# runs no tests: it asks for the proof of a whole-tree run at the same tree, cross-builds every system and compares the
+# API with the tag before. It publishes nothing and holds no secret. What each job does: birdtable/ci
+# docs/go-release-proof.md.
 name: release-tier
 
 on:
@@ -20,63 +12,14 @@ on:
         required: true
         type: string
 
-# One run at a sha: a second dispatch at the same sha cancels the first, so the run to read for a
-# sha is the last one dispatched at it. Dispatches at different shas run side by side.
-concurrency:
-  group: release-tier-${{ inputs.sha }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
   actions: read
 
 jobs:
-  tag-checks:
-    runs-on: ubuntu-latest
-    timeout-minutes: 180
-    # No GOFLAGS or GOPROXY: go's defaults, -mod=readonly and the public proxy, as in test.yml.
-    defaults:
-      run:
-        shell: bash
-    steps:
-      # The whole value is judged, not a line of it, and in the C locale, where a-f names six letters
-      # on every runner.
-      - name: sha is a full commit sha
-        env:
-          SHA: ${{ inputs.sha }}
-          LC_ALL: C
-        run: |
-          refuse() { echo "sha is not a full commit sha (40 lower-case hex digits), so nothing runs"; exit 1; }
-          case "$SHA" in
-            *[!0-9a-f]*) refuse ;;
-            *) if [ "${#SHA}" -ne 40 ]; then refuse; fi ;;
-          esac
-      # The whole history and its tags: api compares the tree with its last tag and refuses a
-      # shallow clone.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      # The newest 100 green pull request runs of test.yml, each with its head's tree.
-      - name: a green pull request run has this tree
-        timeout-minutes: 5
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tree=$(git rev-parse 'HEAD^{tree}')
-          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?event=pull_request&status=success&per_page=100" \
-            --jq '.workflow_runs[] | "\(.head_commit.tree_id) \(.id) \(.head_sha)"')
-          found=$(printf '%s\n' "$runs" | awk -v t="$tree" '$1 == t && !f { f = "run " $2 " at head " $3 } END { print f }')
-          if [ -z "$found" ]; then
-            echo "no green pull request run of test.yml has tree $tree, so this commit is not proved"
-            exit 1
-          fi
-          echo "tree $tree: green $found" | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: build, api, notice-check, changelog
-        timeout-minutes: 15
-        run: go tool -modfile=tools/task.mod task tag-checks
+  proof:
+    uses: birdtable/ci/.github/workflows/go-release-proof.yml@main
+    with:
+      tag-sha: ${{ inputs.sha }}
+      workflow-paths: '[".github/workflows/test.yml", ".github/workflows/nightly.yml"]'
+      modules: '[".", "tools/gate"]'

@@ -31,13 +31,12 @@ go tool -modfile=tools/task.mod task release    # every test and every check, as
 - `release` runs every test and every check, the module audit and licences among them.
 
 For every pull request CI runs the tests on Linux, macOS and Windows, with the race detector on
-Linux, and one checks job on Linux (`.github/workflows/test.yml`; the tests run in the shared
-`birdtable/ci` go-lib workflow it calls). The checks job runs `task ci`, with
-`GOOS` set for each system: lint, `task api` (which holds the exported names to `api/`), the size
-ceiling, the layers, `task notice-check` (which holds `NOTICE` to the modules of the build, so a
-change to `go.mod` names its module in `NOTICE` too) and the release tier's other checks. Once a
-day on `main`, `.github/workflows/daily.yml` runs `govulncheck`, the tests on more systems, the fuzz
-targets and `task ci` on Windows.
+Linux, and the checks (`.github/workflows/test.yml`, a caller of the shared `birdtable/ci` go-lib
+workflow). go-shell's own checks run one job each from their task: `gate-lint`, `layers`, `api` (which
+holds the exported names to `api/`), `licenses`, `notice-check` (which holds `NOTICE` to the modules
+of the build, so a change to `go.mod` names its module in `NOTICE` too), `size` and `changelog`. Once
+a day on `main`, `.github/workflows/nightly.yml` runs `govulncheck`, the tests on more systems and
+the fuzz targets.
 
 The checks run git, so you need it on your `PATH`. The tests that start cmd, PowerShell and the
 MSYS shells run on Windows alone.
