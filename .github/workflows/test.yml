@@ -7,54 +7,21 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
   workflow_dispatch:
+# birdtable/ci's standard concurrency block: a pull request or a dispatch cancels this file's older run
+# on the same ref, and no other run is ever cancelled. What it reads: birdtable/ci docs/own-ci.md
 concurrency:
-  group: test-${{ github.event_name == 'push' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  group: >-
+    ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+    && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/drain-')
+    && !startsWith(github.head_ref, 'drain-') && !startsWith(github.ref, 'refs/tags/')
+    && !(github.event.action == 'synchronize' && github.event.pull_request.draft)
+    && github.workflow_ref || github.run_id }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
-  scope:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      code: ${{ steps.diff.outputs.code }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ github.event_name == 'pull_request' }}
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - id: diff
-        timeout-minutes: 2
-        shell: bash
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          code=true
-          if [ "$EVENT" = pull_request ]; then
-            # The pull request's merge commit against its first parent, main: exactly what the pull request changes.
-            # --no-renames: git names only the new path of a rename, so a code file moved under .changes/ would read as the changelog.
-            files=$(git diff --no-renames --name-only HEAD^1 HEAD) || files=
-            # One awk over the whole list, fed by a here-string, not a pipe: under pipefail, grep -q leaves at the first
-            # code path and printf, still writing a long list, dies on the closed pipe, which read as "only the changelog"
-            # and skipped every job. awk reads it all and exits 0 when a code path is there. ERE has no negation, so an
-            # image is two conditions: an image extension, and not under a testdata/ folder. Its exit is read whole: 0 is
-            # code, 1 is no code, and anything else, an awk that errors, is code too, so an error never skips the tests.
-            found=0
-            if [ -n "$files" ]; then
-              awk '!/^(CHANGELOG\.md|\.changes\/.+)$/ && !(/\.(svg|png|jpe?g|gif|webp)$/ && !/(^|\/)testdata\//) {c=1} END {exit !c}' <<<"$files" || found=$?
-              if [ "$found" -eq 1 ]; then
-                code=false
-              fi
-            fi
-          fi
-          echo "changed files: ${files:-(not a pull request)}; code=$code"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-
   ci:
-    needs: scope
-    if: ${{ needs.scope.outputs.code == 'true' }}
-    uses: birdtable/ci/.github/workflows/go-lib.yml@7cdf144875f8465b2e891dfa0898b90b08fae51b # main
+    uses: birdtable/ci/.github/workflows/go-lib.yml@9d0e45c15ae2d1f5ed33ed42aee3f6f6402e11f9 # main
     with:
       select: 'off'
       no-test-packages: '["github.com/birdtable/go-shell/internal/bestfit", "github.com/birdtable/go-shell/tools/bestfit"]'
@@ -67,13 +34,13 @@ jobs:
       extra-checks: '[{"task":"ci-checks", "paths":["**"]}]'
   verdict:
     if: always()
-    needs: [scope, ci]
+    needs: [ci]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       # A commit of birdtable/ci's main, which Dependabot moves on.
-      - uses: birdtable/ci/actions/verdict@077c7642edae75468549a600da9e600842b5730e # main
+      - uses: birdtable/ci/actions/verdict@9d0e45c15ae2d1f5ed33ed42aee3f6f6402e11f9 # main
         with:
           needs: ${{ toJSON(needs) }}
           proof: true
-          may-skip: ${{ needs.scope.outputs.code == 'false' && '["ci"]' || '[]' }}
+          own-ci: true
