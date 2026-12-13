@@ -6,8 +6,9 @@
 // post-merge, post-rewrite or pre-commit would run its code in the clone of whoever checks it out,
 // merges it or rebases it. So the tests list the folder as the checkout has it and want exactly
 // those two, regular files: any other entry, a dotfile, a folder or a link among them, is red, and so
-// is either of the two that is not a regular file or is gone. On Linux and macOS they also run a copy
-// of each against a stand-in hatch. go test ./... runs them on CI, which keeps a
+// is either of the two that is not a regular file or is gone. hooks/pre-push is also held to the sha256
+// of the pinned hatch's shim, and on Linux and macOS a copy of pre-push-tier runs against a
+// stand-in hatch. go test ./... runs them on CI, which keeps a
 // pull request that adds a hook off main. They make no checkout safe: the same pull request can
 // change or delete these tests and be green, and a checkout made before CI ends runs the hook
 // anyway. So a branch's hooks/ diff is read before it is checked out, merged or rebased, or it is
