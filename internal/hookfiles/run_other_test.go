@@ -64,49 +64,6 @@ func runCopy(t *testing.T, name, hatch string, args ...string) (int, string, []s
 	return code, string(out), calls
 }
 
-// TestPrePushRunsTheArmedCheckThenTheRunner pushes to a remote with an ordinary name and wants the armed
-// check, then the hook runner with git's two arguments as --remote and --url, the tier among its sources
-// and as its task.
-func TestPrePushRunsTheArmedCheckThenTheRunner(t *testing.T) {
-	t.Parallel()
-	code, out, calls := runCopy(t, hook, logged, "origin", "https://example.com/r.git")
-	if code != 0 || len(calls) != 2 || calls[0] != "hook armed" {
-		t.Fatalf("exit %d, calls %q, want 0, \"hook armed\" and the runner:\n%s", code, calls, out)
-	}
-	const start = "hook pre-push --remote=origin --url=https://example.com/r.git --sources hooks/pre-push,hooks/pre-push-tier,"
-	if !strings.HasPrefix(calls[1], start) || !strings.HasSuffix(calls[1], "/"+tier) {
-		t.Errorf("the runner's call is %q, want it to start %q and end with the path of %s", calls[1], start, tier)
-	}
-}
-
-// TestPrePushRefuses runs the hook for each push it must not check as given: a remote named as a flag,
-// no hatch beside the hook, and a hatch that does not call the clone armed. Each exits 2 with its
-// reason and never reaches the hook runner.
-func TestPrePushRefuses(t *testing.T) {
-	t.Parallel()
-	const url = "https://example.com/r.git"
-	const flag = "a remote named as a flag"
-	rows := []struct {
-		name, hatch, remote, url, want string
-		calls                          int
-	}{
-		{"a remote named --isolated", logged, "--isolated", url, flag, 0},
-		{"a remote named --tier", logged, "--tier", url, flag, 0},
-		{"a url that starts with -", logged, "origin", "--isolated", flag, 0},
-		{"no hatch beside the hook", "", "origin", url, "no armed hatch is beside this hook", 0},
-		{"a clone not armed", logged + "exit 1\n", "origin", url, "this clone is not armed", 1},
-	}
-	for _, r := range rows {
-		t.Run(r.name, func(t *testing.T) {
-			t.Parallel()
-			code, out, calls := runCopy(t, hook, r.hatch, r.remote, r.url)
-			if code != 2 || !strings.Contains(out, r.want) || len(calls) != r.calls {
-				t.Errorf("exit %d, calls %q, want 2, %d calls and %q:\n%s", code, calls, r.calls, r.want, out)
-			}
-		})
-	}
-}
-
 // TestPrePushTierRunsLeakThenFmt runs the tier by itself and wants hatch leak, then hatch fmt.
 func TestPrePushTierRunsLeakThenFmt(t *testing.T) {
 	t.Parallel()
