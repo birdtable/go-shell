@@ -37,7 +37,7 @@ permissions:
 jobs:
   nightly:
     if: ${{ !inputs.test }}
-    uses: birdtable/ci/.github/workflows/go-nightly.yml@469dd91c8b5c4a27d2b87b4fee4e77bbfbfc0a43 # main
+    uses: birdtable/ci/.github/workflows/go-nightly.yml@9d0e45c15ae2d1f5ed33ed42aee3f6f6402e11f9 # main
     with:
       fetch-depth: 0
       vuln-goos: '["darwin", "linux", "windows"]'
@@ -49,7 +49,7 @@ jobs:
       extra-checks: '[{"task":"ci-checks", "timeout":45, "systems":["windows-latest"]}]'
   hunt:
     if: ${{ inputs.test }}
-    uses: birdtable/ci/.github/workflows/go-flake-hunt.yml@469dd91c8b5c4a27d2b87b4fee4e77bbfbfc0a43 # main
+    uses: birdtable/ci/.github/workflows/go-flake-hunt.yml@9d0e45c15ae2d1f5ed33ed42aee3f6f6402e11f9 # main
     with:
       test: ${{ inputs.test }}
       count: ${{ inputs.count }}
@@ -60,7 +60,7 @@ jobs:
     needs: nightly
     runs-on: ubuntu-latest
     steps:
-      - uses: birdtable/ci/actions/verdict@469dd91c8b5c4a27d2b87b4fee4e77bbfbfc0a43 # main
+      - uses: birdtable/ci/actions/verdict@9d0e45c15ae2d1f5ed33ed42aee3f6f6402e11f9 # main
         with:
           needs: ${{ toJSON(needs) }}
           proof: true
@@ -73,9 +73,9 @@ jobs:
       actions: write
     steps:
       # The report writes, so it runs at a full commit, passed again as ref.
-      - uses: birdtable/ci/actions/nightly-report@469dd91c8b5c4a27d2b87b4fee4e77bbfbfc0a43 # main
+      - uses: birdtable/ci/actions/nightly-report@9d0e45c15ae2d1f5ed33ed42aee3f6f6402e11f9 # main
         with:
-          ref: 469dd91c8b5c4a27d2b87b4fee4e77bbfbfc0a43
+          ref: 9d0e45c15ae2d1f5ed33ed42aee3f6f6402e11f9
           result: ${{ needs.nightly.result }}
           moved: ${{ needs.nightly.outputs.moved }}
           vuln: ${{ needs.nightly.outputs.vuln }}

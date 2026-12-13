@@ -20,4 +20,4 @@ permissions:
 jobs:
   public-text:
     if: ${{ github.event.action != 'synchronize' || !github.event.pull_request.draft }}
-    uses: birdtable/ci/.github/workflows/public-text.yml@469dd91c8b5c4a27d2b87b4fee4e77bbfbfc0a43 # main
+    uses: birdtable/ci/.github/workflows/public-text.yml@9d0e45c15ae2d1f5ed33ed42aee3f6f6402e11f9 # main

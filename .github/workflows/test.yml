@@ -21,7 +21,7 @@ permissions:
   contents: read
 jobs:
   ci:
-    uses: birdtable/ci/.github/workflows/go-lib.yml@469dd91c8b5c4a27d2b87b4fee4e77bbfbfc0a43 # main
+    uses: birdtable/ci/.github/workflows/go-lib.yml@9d0e45c15ae2d1f5ed33ed42aee3f6f6402e11f9 # main
     with:
       select: 'off'
       no-test-packages: '["github.com/birdtable/go-shell/internal/bestfit", "github.com/birdtable/go-shell/tools/bestfit"]'
@@ -39,7 +39,7 @@ jobs:
     timeout-minutes: 5
     steps:
       # A commit of birdtable/ci's main, which Dependabot moves on.
-      - uses: birdtable/ci/actions/verdict@469dd91c8b5c4a27d2b87b4fee4e77bbfbfc0a43 # main
+      - uses: birdtable/ci/actions/verdict@9d0e45c15ae2d1f5ed33ed42aee3f6f6402e11f9 # main
         with:
           needs: ${{ toJSON(needs) }}
           proof: true
