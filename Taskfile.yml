@@ -317,3 +317,11 @@ tasks:
       - bash .github/ci/ci-checks.sh
       - |
         go tool -modfile=tools/task.mod task ci
+
+  ci-msys:
+    desc: 'test.yml''s msys job, moved from go-console at c55e0324'
+    env:
+      GOPROXY: 'https://proxy.golang.org'
+      GOCONSOLE_MSYS_PROBE: '1'
+    cmds:
+      - bash .github/ci/ci-msys.sh
