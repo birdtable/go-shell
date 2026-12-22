@@ -34,7 +34,7 @@ func longOptions(flags, valued string) map[string]bool {
 	return m
 }
 
-// wrapperNamed is the wrapper whose base name is name.
+// wrapperNamed is the wrapper whose program name is name.
 func wrapperNamed(name string) (wrapper, bool) {
 	switch name {
 	case "command", "builtin", "nohup":
@@ -132,7 +132,7 @@ type option struct {
 func (r *reader) after(name string, w wrapper, words []word) (off, rest []word, err error) {
 	// kept are the options that stood before an -S, whose words take their place.
 	var kept []word
-	i := 1
+	i, ran := 1, false
 	for i < len(words) {
 		a := words[i].text
 		if a == "--" {
@@ -140,6 +140,13 @@ func (r *reader) after(name string, w wrapper, words []word) (off, rest []word, 
 			break
 		}
 		if a == "-" && name == "env" {
+			i++
+			continue
+		}
+		// Windows' sudo has a run subcommand, with options after it. It is taken off on every
+		// system: the package does not know where the line runs.
+		if a == "run" && name == "sudo" && !ran && words[i].literal {
+			ran = true
 			i++
 			continue
 		}
