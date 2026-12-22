@@ -11,12 +11,8 @@ import (
 // root is the module's root, two folders up from this package's.
 const root = "../.."
 
-// hook is the one hook the folder holds, by its name, and tier the file beside it that the hook runner
-// runs by path, which git calls as no hook.
-const (
-	hook = "pre-push"
-	tier = "pre-push-tier"
-)
+// hook is the one hook the folder holds, by its name.
+const hook = "pre-push"
 
 // plant is what a row of TestStraysRefuses puts in its hooks folder: regular files, folders, and
 // links to a regular file outside it, each by name.
@@ -34,16 +30,16 @@ type row struct {
 }
 
 // strays is each entry of dir that git could run as a hook, or that holds a place a hook could take,
-// other than hook and tier as regular files, as "<name> (<kind>)", in the folder's order, then
-// "<name> (missing)" for each of the two that is gone. An entry is read by Lstat, so a link is a
-// link, whatever it points at.
+// other than hook as a regular file, as "<name> (<kind>)", in the folder's order, then
+// "<name> (missing)" where hook is gone. An entry is read by Lstat, so a link is a link, whatever it
+// points at.
 func strays(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("reading the hooks folder: %w", err)
 	}
 	var out []string
-	named := map[string]bool{}
+	found := false
 	for _, e := range entries {
 		kind := "file"
 		switch t := e.Type(); {
@@ -54,57 +50,53 @@ func strays(dir string) ([]string, error) {
 		case !t.IsRegular():
 			kind = "special"
 		}
-		if n := e.Name(); n == hook || n == tier {
-			named[n] = true
+		if e.Name() == hook {
+			found = true
 			if kind == "file" {
 				continue
 			}
 		}
 		out = append(out, e.Name()+" ("+kind+")")
 	}
-	for _, n := range []string{hook, tier} {
-		if !named[n] {
-			out = append(out, n+" (missing)")
-		}
+	if !found {
+		out = append(out, hook+" (missing)")
 	}
 	return out, nil
 }
 
-// TestHooksHoldThePushHookAndItsTier lists the module's hooks folder as the checkout has it and wants
-// pre-push and pre-push-tier alone, each a regular file.
-func TestHooksHoldThePushHookAndItsTier(t *testing.T) {
+// TestHooksHoldsPrePushAlone lists the module's hooks folder as the checkout has it and wants
+// pre-push alone, a regular file.
+func TestHooksHoldsPrePushAlone(t *testing.T) {
 	t.Parallel()
 	got, err := strays(filepath.Join(root, "hooks"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 0 {
-		t.Errorf("hooks/ does not hold %s and %s alone, as regular files: %q. git runs each hook in hooks/ "+
+		t.Errorf("hooks/ does not hold %s alone, as a regular file: %q. git runs each hook in hooks/ "+
 			"from the checked-out tree in a clone whose core.hooksPath is that folder, and task hooks installs "+
-			"main's, so a hook added here can run on checkout, merge or rebase", hook, tier, got)
+			"main's, so a hook added here can run on checkout, merge or rebase", hook, got)
 	}
 }
 
 // TestStraysRefuses plants a hooks folder for each row and wants strays to name exactly the entries
 // the row lists: each hook git runs on checkout, merge, rebase or commit, a dotfile, a folder and a
-// pre-push or pre-push-tier that is gone or a folder are each red, and the two files alone are not.
+// pre-push that is gone or a folder are each red, and pre-push alone is not.
 // linkRows adds the link rows on each system where they can be planted.
 func TestStraysRefuses(t *testing.T) {
 	t.Parallel()
 	rows := []row{
-		{"the two files alone", plant{files: []string{hook, tier}}, nil},
-		{"post-checkout", plant{files: []string{hook, tier, "post-checkout"}}, []string{"post-checkout (file)"}},
-		{"post-merge", plant{files: []string{hook, tier, "post-merge"}}, []string{"post-merge (file)"}},
-		{"post-rewrite", plant{files: []string{hook, tier, "post-rewrite"}}, []string{"post-rewrite (file)"}},
-		{"pre-commit", plant{files: []string{hook, tier, "pre-commit"}}, []string{"pre-commit (file)"}},
-		{"a name in another case", plant{files: []string{hook, tier, "Post-Checkout"}}, []string{"Post-Checkout (file)"}},
-		{"a dotfile", plant{files: []string{hook, tier, ".post-checkout"}}, []string{".post-checkout (file)"}},
-		{"a folder", plant{files: []string{hook, tier}, folders: []string{"post-checkout"}}, []string{"post-checkout (folder)"}},
-		{"pre-push gone", plant{files: []string{tier, "post-checkout"}}, []string{"post-checkout (file)", hook + " (missing)"}},
-		{"pre-push-tier gone", plant{files: []string{hook}}, []string{tier + " (missing)"}},
-		{"pre-push a folder", plant{files: []string{tier}, folders: []string{hook}}, []string{hook + " (folder)"}},
-		{"pre-push-tier a folder", plant{files: []string{hook}, folders: []string{tier}}, []string{tier + " (folder)"}},
-		{"empty", plant{}, []string{hook + " (missing)", tier + " (missing)"}},
+		{"pre-push alone", plant{files: []string{hook}}, nil},
+		{"post-checkout", plant{files: []string{hook, "post-checkout"}}, []string{"post-checkout (file)"}},
+		{"post-merge", plant{files: []string{hook, "post-merge"}}, []string{"post-merge (file)"}},
+		{"post-rewrite", plant{files: []string{hook, "post-rewrite"}}, []string{"post-rewrite (file)"}},
+		{"pre-commit", plant{files: []string{hook, "pre-commit"}}, []string{"pre-commit (file)"}},
+		{"a name in another case", plant{files: []string{hook, "Post-Checkout"}}, []string{"Post-Checkout (file)"}},
+		{"a dotfile", plant{files: []string{hook, ".post-checkout"}}, []string{".post-checkout (file)"}},
+		{"a folder", plant{files: []string{hook}, folders: []string{"post-checkout"}}, []string{"post-checkout (folder)"}},
+		{"pre-push gone", plant{files: []string{"post-checkout"}}, []string{"post-checkout (file)", hook + " (missing)"}},
+		{"pre-push a folder", plant{folders: []string{hook}}, []string{hook + " (folder)"}},
+		{"empty", plant{}, []string{hook + " (missing)"}},
 	}
 	rows = append(rows, linkRows()...)
 	for _, r := range rows {
