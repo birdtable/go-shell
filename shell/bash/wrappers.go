@@ -139,14 +139,8 @@ func (r *reader) after(name string, w wrapper, words []word) (off, rest []word, 
 			i++
 			break
 		}
-		if a == "-" && name == "env" {
-			i++
-			continue
-		}
-		// Windows' sudo has a run subcommand, with options after it. It is taken off on every
-		// system: the package does not know where the line runs.
-		if a == "run" && name == "sudo" && !ran && words[i].literal {
-			ran = true
+		var passed bool
+		if passed, ran = passes(name, words[i], ran); passed {
 			i++
 			continue
 		}
@@ -182,6 +176,15 @@ func (r *reader) after(name string, w wrapper, words []word) (off, rest []word, 
 	}
 	end := min(i+w.skip, len(words))
 	return slices.Concat(words[:1], kept, words[1:end]), words[end:], nil
+}
+
+// passes says whether name passes over w, env's - or once sudo's run, and whether run was passed.
+// Windows' sudo has run. It is taken off on every system: we do not know where the line runs.
+func passes(name string, w word, ran bool) (bool, bool) {
+	if name == "sudo" && w.text == "run" && w.literal && !ran {
+		return true, true
+	}
+	return name == "env" && w.text == "-", ran
 }
 
 // option reads the option word words[i] of the wrapper name.

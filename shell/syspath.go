@@ -72,7 +72,7 @@ func SystemPath(s System, dir, path string) (string, error) {
 // SystemWindows path is absolute, C:\x or \\host\share\x with either slash, and the answer is /c/x or
 // //host/share/x. A relative path, a \\?\ or \\.\ form, and what SystemPath refuses in a name or a ".."
 // are ErrUnplaced with the answer "".
-func ShellPath(s System, path string) (string, error) {
+func ShellPath(s System, path string) (string, error) { //nolint:revive // stands beside SystemPath: the name says which way
 	if s == SystemUnix {
 		return path, nil
 	}

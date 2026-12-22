@@ -137,7 +137,7 @@ func climbs(placed string) bool {
 		rest = placed[3:]
 	}
 	depth := 0
-	for _, s := range strings.Split(rest, "/") {
+	for s := range strings.SplitSeq(rest, "/") {
 		switch s {
 		case "", ".":
 		case "..":

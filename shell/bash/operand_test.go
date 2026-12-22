@@ -11,6 +11,12 @@ import (
 // both fails unless line gives the commands own, joined by |, and ls, neither of them literal.
 func both(t *testing.T, line, own string) {
 	t.Helper()
+	given(t, line, own, "ls")
+}
+
+// given is both with the script's command inner in the place of ls.
+func given(t *testing.T, line, own, inner string) {
+	t.Helper()
 	cmds, err := bash.Commands(line, bash.Limits{})
 	if err != nil {
 		t.Errorf("%q: %v", line, err)
@@ -23,7 +29,7 @@ func both(t *testing.T, line, own string) {
 			t.Errorf("%q: %q is literal", line, c.Words)
 		}
 	}
-	if want := []string{own, "ls"}; !slices.Equal(got, want) {
+	if want := []string{own, inner}; !slices.Equal(got, want) {
 		t.Errorf("%q: commands %q, want %q", line, got, want)
 	}
 }
@@ -64,4 +70,12 @@ func TestCommandsGivesEvalAndTrapWithAnExpandedNameTheirOwnWords(t *testing.T) {
 	t.Parallel()
 	both(t, "$x/eval ls", "$x/eval|ls")
 	both(t, "$x/trap ls EXIT", "$x/trap|ls|EXIT")
+	// A string of env -S that holds an expansion leaves none of its words literal, eval among them.
+	for _, line := range []string{
+		`env -S "eval 'echo \\'$x\\''"`,
+		`env -S"eval 'echo \\'$x\\''"`,
+		`env --split-string="eval 'echo \\'$x\\''"`,
+	} {
+		given(t, line, "eval|echo|'$x'", "echo|$x")
+	}
 }
