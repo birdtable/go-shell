@@ -34,7 +34,7 @@ func longOptions(flags, valued string) map[string]bool {
 	return m
 }
 
-// wrapperNamed is the wrapper whose base name is name.
+// wrapperNamed is the wrapper whose program name is name.
 func wrapperNamed(name string) (wrapper, bool) {
 	switch name {
 	case "command", "builtin", "nohup":
@@ -132,14 +132,15 @@ type option struct {
 func (r *reader) after(name string, w wrapper, words []word) (off, rest []word, err error) {
 	// kept are the options that stood before an -S, whose words take their place.
 	var kept []word
-	i := 1
+	i, ran := 1, false
 	for i < len(words) {
 		a := words[i].text
 		if a == "--" {
 			i++
 			break
 		}
-		if a == "-" && name == "env" {
+		var passed bool
+		if passed, ran = passes(name, words[i], ran); passed {
 			i++
 			continue
 		}
@@ -175,6 +176,15 @@ func (r *reader) after(name string, w wrapper, words []word) (off, rest []word, 
 	}
 	end := min(i+w.skip, len(words))
 	return slices.Concat(words[:1], kept, words[1:end]), words[end:], nil
+}
+
+// passes says whether name passes over w, env's - or once sudo's run, and whether run was passed.
+// Windows' sudo has run. It is taken off on every system: we do not know where the line runs.
+func passes(name string, w word, ran bool) (bool, bool) {
+	if name == "sudo" && w.text == "run" && w.literal && !ran {
+		return true, true
+	}
+	return name == "env" && w.text == "-", ran
 }
 
 // option reads the option word words[i] of the wrapper name.

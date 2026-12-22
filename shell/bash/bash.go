@@ -120,7 +120,8 @@ type reader struct {
 //
 // Leading assignments are left out of Words, and so are the wrappers env, command, builtin, exec,
 // nohup, time, nice, timeout, sudo and doas, with their options; all of these are the command's
-// Prefixes.
+// Prefixes. The word run after sudo's options is taken off with sudo, as Windows' sudo reads it, and
+// sudo's options are read again after it; after -- it is the command.
 //
 // A wrapper, a shell and a busybox applet are known by the name of the program: what follows the last
 // /, \ or :, without the dots and spaces it ends in and then without one .exe, in any case, so
@@ -138,7 +139,9 @@ type reader struct {
 //
 // The script of sh, bash, zsh, dash, ksh, rbash, ash or mksh
 // (or busybox sh) with -c, the words of eval, and the action of trap, are read as Bash in turn, and
-// their commands take the place of that command.
+// their commands take the place of that command. Where a word that names what reads the script is not
+// literal, the shell's or eval's or trap's, or busybox's or its applet's, as in $x/bash -c ls, the
+// command is given as its own words too, and no command of the script is literal.
 //
 // So are the heredoc or here-string that such a shell reads as its script: one with no -c that has
 // no operand, has -s, or has as its first operand /dev/stdin, /dev/fd/0, /proc/self/fd/0 or
@@ -278,18 +281,18 @@ func (r *reader) call(s script, c *syntax.CallExpr, timed []word, fed *syntax.Re
 		r.outer = append(outer, own...)
 	}
 	if scripted {
-		return r.read(inner, depth+1)
+		return r.run(words, inner, !named(words), depth)
 	}
-	return r.fed(s, words, fed, may, depth)
-}
-
-// fed adds what the shell words runs from the heredoc or here-string h. When it only may read h, the
-// shell is added too and no command of h is literal.
-func (r *reader) fed(s script, words []word, h *syntax.Redirect, may bool, depth int) error {
-	inner, err := feed(s, h)
+	inner, err = feed(s, fed)
 	if err != nil {
 		return err
 	}
+	return r.run(words, inner, may || !named(words), depth)
+}
+
+// run adds what the shell words reads from inner. When it only may read it, or a word that names what
+// reads it is not literal, the shell is added too and no command of inner is literal.
+func (r *reader) run(words []word, inner script, may bool, depth int) error {
 	if may {
 		// r.outer already ends with the shell's own entries.
 		if err := r.add(words, nil); err != nil {
@@ -304,6 +307,12 @@ func (r *reader) fed(s script, words []word, h *syntax.Redirect, may bool, depth
 		r.out[i].Literal = false
 	}
 	return nil
+}
+
+// named says whether the words that name what reads a script are literal: the first, and behind
+// busybox the applet.
+func named(words []word) bool {
+	return words[0].literal && (knownAs(words[0].text) != "busybox" || words[1].literal)
 }
 
 // add adds the command words, whose own entries are own, behind those of the script it is in.
