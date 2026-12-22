@@ -55,7 +55,7 @@ jobs:
       count: ${{ inputs.count }}
       systems: ${{ format('["{0}"]', inputs.os) }}
       fetch-depth: 0
-  verdict:
+  nightly-verdict:
     if: always() && !inputs.test
     needs: nightly
     runs-on: ubuntu-latest
