@@ -95,6 +95,19 @@ func TestCommandsGivesAShellThatMayReadItsInputItsOwnEntries(t *testing.T) {
 	}
 }
 
+// What it costs when this fails: a guard that trusts Command.Literal reads a value the shell expands
+// as the one the program is given.
+func TestCommandsSaysLiteralOfWordsAndOfEachPrefixApart(t *testing.T) {
+	t.Parallel()
+	cmds, err := bash.Commands("GIT_DIR=$d git push", bash.Limits{})
+	if err != nil || len(cmds) != 1 || len(cmds[0].Prefixes) != 1 {
+		t.Fatalf("%+v, %v, want one command with one entry", cmds, err)
+	}
+	if !cmds[0].Literal || cmds[0].Prefixes[0].Literal {
+		t.Errorf("Literal of the command %v and of the entry %v, want true and false", cmds[0].Literal, cmds[0].Prefixes[0].Literal)
+	}
+}
+
 // What it costs when this fails: a short line of nested scripts makes the caller hold far more than
 // its Limits allow.
 func TestCommandsCountsCarriedEntriesAgainstTheLimits(t *testing.T) {

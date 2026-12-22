@@ -44,8 +44,9 @@ type Command struct {
 	// Words are the command's words with their quotes removed, the program first, as written: a path
 	// stays a path. A part the shell would expand stays as its source text.
 	Words []string
-	// Literal is false when a word holds something the shell expands, so the program may be given
-	// other words: a variable, a substitution, a glob, a brace list or a leading tilde.
+	// Literal is false when a word of Words holds something the shell expands, so the program may
+	// be given other words: a variable, a substitution, a glob, a brace list or a leading tilde. It
+	// speaks of Words only: each of Prefixes has its own Literal, and a guard reads both.
 	Literal bool
 	// Prefixes are the assignments and wrappers that stood before the command and are not in Words,
 	// in the order written, outermost first; nil when there are none. A command of a script that a
