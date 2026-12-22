@@ -1,0 +1,3 @@
+kind: Added
+body: shell's SystemPath and ShellPath turn Git Bash's paths into Windows paths and back, from text alone, and answer ErrUnplaced for a path text does not surely place.
+time: 2026-12-22T15:15:00Z
