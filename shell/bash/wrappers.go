@@ -73,26 +73,30 @@ func wrapperNamed(name string) (wrapper, bool) {
 }
 
 // unwrap takes the wrappers off words, each with its options and the assignments after it, and
-// leaves the command they run. words is not empty, and neither is the result: a wrapper with no
-// command after it stays.
-func (r *reader) unwrap(words []word) ([]word, error) {
+// leaves the command they run, with an entry for each thing it took off, in order. words is not
+// empty, and neither is the command: a wrapper with no command after it stays, with no entry.
+func (r *reader) unwrap(words []word) ([]word, []Prefix, error) {
+	var taken []Prefix
 	for {
 		name := path.Base(words[0].text)
 		w, ok := wrapperNamed(name)
 		if !ok {
-			return words, nil
+			return words, taken, nil
 		}
-		rest, err := r.after(name, w, words)
+		off, rest, err := r.after(name, w, words)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+		entries := []Prefix{prefix(Wrapper, off...)}
 		// env takes any word with = as a variable; sudo and the rest take a shell's names.
 		for len(rest) > 0 && (isAssignment(rest[0].text) || (name == "env" && strings.Contains(rest[0].text, "="))) {
+			entries = append(entries, prefix(Assignment, rest[0]))
 			rest = rest[1:]
 		}
 		if len(rest) == 0 {
-			return words, nil
+			return words, taken, nil
 		}
+		taken = append(taken, entries...)
 		words = rest
 	}
 }
@@ -106,8 +110,11 @@ type option struct {
 	next int
 }
 
-// after is the words of words, the wrapper name's own command, that follow its options.
-func (r *reader) after(name string, w wrapper, words []word) ([]word, error) {
+// after splits words, the wrapper name's own command: off is the name, its options and what it
+// skips, and rest the words that follow them.
+func (r *reader) after(name string, w wrapper, words []word) (off, rest []word, err error) {
+	// kept are the options that stood before an -S, whose words take their place.
+	var kept []word
 	i := 1
 	for i < len(words) {
 		a := words[i].text
@@ -124,8 +131,9 @@ func (r *reader) after(name string, w wrapper, words []word) ([]word, error) {
 		}
 		o, err := w.option(name, words, i)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+		at := i
 		i = o.next
 		if !o.split {
 			continue
@@ -133,17 +141,23 @@ func (r *reader) after(name string, w wrapper, words []word) ([]word, error) {
 		// The words after the option are copied below, so they are paid for too: a line of many -S
 		// would otherwise cost the square of its length.
 		if err := r.spend(len(o.value.text) + len(words) - i); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		more, err := splitString(o.value)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
+		}
+		kept = append(kept, words[1:at]...)
+		// The short options before S in its own word, as -i in -iS, stay options.
+		if a := words[at].text; !strings.HasPrefix(a, "--") && strings.IndexByte(a, 'S') > 1 {
+			kept = append(kept, word{text: a[:strings.IndexByte(a, 'S')], literal: words[at].literal})
 		}
 		// The words of -S stand where the option stood, and env reads on from the first.
 		words = slices.Concat(words[:1], more, words[min(i, len(words)):])
 		i = 1
 	}
-	return words[min(i+w.skip, len(words)):], nil
+	end := min(i+w.skip, len(words))
+	return slices.Concat(words[:1], kept, words[1:end]), words[end:], nil
 }
 
 // option reads the option word words[i] of the wrapper name.

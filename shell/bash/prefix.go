@@ -2,7 +2,7 @@ package bash
 
 import "slices"
 
-// PrefixKind says what a Prefix is.
+// PrefixKind says what a Prefix is. Its zero value is no kind.
 type PrefixKind int
 
 const (

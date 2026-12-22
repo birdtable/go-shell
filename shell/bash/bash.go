@@ -47,6 +47,12 @@ type Command struct {
 	// Literal is false when a word holds something the shell expands, so the program may be given
 	// other words: a variable, a substitution, a glob, a brace list or a leading tilde.
 	Literal bool
+	// Prefixes are the assignments and wrappers that stood before the command and are not in Words,
+	// in the order written, outermost first; nil when there are none. A command of a script that a
+	// shell, eval or trap reads has those that stood around the script first, then its own. What
+	// another command of the line sets (export GIT_DIR=x; git push, or cd x && git push) is not
+	// carried: that is a command of its own.
+	Prefixes []Prefix
 }
 
 // Limits bound what Commands reads. The zero value is the default of each.
@@ -102,6 +108,8 @@ type reader struct {
 	depth  int
 	budget int
 	out    []Command
+	// outer are the entries that stood around the script being read.
+	outer []Prefix
 }
 
 // Commands are the simple commands line runs, in the order the reading meets them: those of every
@@ -109,9 +117,12 @@ type reader struct {
 // substitution, whether or not the shell would reach it. declare, export, local, readonly, typeset
 // and nameref are commands too.
 //
-// Leading assignments are left out, and so are the wrappers env, command, builtin, exec, nohup, time,
-// nice, timeout, sudo and doas, each known by its base name, with their options. A wrapper with no
-// command after it is given as written. The script of sh, bash, zsh, dash, ksh, rbash, ash or mksh
+// Leading assignments are left out of Words, and so are the wrappers env, command, builtin, exec,
+// nohup, time, nice, timeout, sudo and doas, each known by its base name, with their options; all of
+// these are the command's Prefixes. A wrapper with no command after it is given as written. An
+// assignment that is a whole command (GIT_DIR=x; git push) is not returned and is in no Prefixes,
+// though it reaches a program where the name is exported already or set -a is on: a caller that
+// guards a command holds on export NAME, declare -x and set -a, which it is given.The script of sh, bash, zsh, dash, ksh, rbash, ash or mksh
 // (or busybox sh) with -c, the words of eval, and the action of trap, are read as Bash in turn, and
 // their commands take the place of that command.
 //
@@ -173,8 +184,8 @@ func (r *reader) read(s script, depth int) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUnparsed, err)
 	}
-	// timed are the calls that follow the shell's own time word.
-	timed := map[syntax.Command]bool{}
+	// timed are the calls that follow the shell's own time word, each with that word and its -p.
+	timed := map[syntax.Command][]word{}
 	// fed are the heredocs and here-strings that commands read.
 	fed := map[syntax.Command]*syntax.Redirect{}
 	syntax.Walk(file, func(n syntax.Node) bool {
@@ -188,7 +199,11 @@ func (r *reader) read(s script, depth int) error {
 			}
 		case *syntax.TimeClause:
 			if n.Stmt != nil {
-				timed[n.Stmt.Cmd] = true
+				w := []word{{text: "time", literal: true}}
+				if n.PosixFormat {
+					w = append(w, word{text: "-p", literal: true})
+				}
+				timed[n.Stmt.Cmd] = w
 			}
 		case *syntax.CallExpr:
 			err = r.call(s, n, timed[n], fed[n], depth)
@@ -201,14 +216,11 @@ func (r *reader) read(s script, depth int) error {
 }
 
 // call adds what one simple command of s runs.
-func (r *reader) call(s script, c *syntax.CallExpr, timed bool, fed *syntax.Redirect, depth int) error {
+func (r *reader) call(s script, c *syntax.CallExpr, timed []word, fed *syntax.Redirect, depth int) error {
 	if len(c.Args) == 0 {
 		return nil
 	}
-	var words []word
-	if timed {
-		words = append(words, word{text: "time", literal: true})
-	}
+	words := slices.Clone(timed)
 	for _, a := range c.Args {
 		w, err := unquote(s, a)
 		if err != nil {
@@ -216,20 +228,45 @@ func (r *reader) call(s script, c *syntax.CallExpr, timed bool, fed *syntax.Redi
 		}
 		words = append(words, w)
 	}
-	words, err := r.unwrap(words)
+	words, own, err := r.unwrap(words)
 	if err != nil {
 		return err
 	}
-	if inner, ok := scriptOf(words); ok {
+	var assigned []Prefix
+	for _, a := range c.Assigns {
+		w, err := assignment(s, a)
+		if err != nil {
+			return err
+		}
+		assigned = append(assigned, prefix(Assignment, w))
+	}
+	// The shell's time stands before the assignments, every other wrapper after them.
+	at := 0
+	if len(timed) > 0 && len(own) > 0 {
+		at = 1
+	}
+	own = slices.Insert(own, at, assigned...)
+	inner, scripted := scriptOf(words)
+	reads, may := false, false
+	if !scripted && fed != nil {
+		reads, may = readsInput(words)
+	}
+	if !scripted && !reads && !may {
+		return r.add(words, own)
+	}
+	around := r.outer
+	defer func() { r.outer = around }()
+	if len(own) > 0 {
+		outer, err := r.inherit()
+		if err != nil {
+			return err
+		}
+		r.outer = append(outer, own...)
+	}
+	if scripted {
 		return r.read(inner, depth+1)
 	}
-	if fed != nil {
-		if reads, may := readsInput(words); reads || may {
-			return r.fed(s, words, fed, may, depth)
-		}
-	}
-	r.add(words)
-	return nil
+	return r.fed(s, words, fed, may, depth)
 }
 
 // fed adds what the shell words runs from the heredoc or here-string h. When it only may read h, the
@@ -240,7 +277,10 @@ func (r *reader) fed(s script, words []word, h *syntax.Redirect, may bool, depth
 		return err
 	}
 	if may {
-		r.add(words)
+		// r.outer already ends with the shell's own entries.
+		if err := r.add(words, nil); err != nil {
+			return err
+		}
 	}
 	first := len(r.out)
 	if err := r.read(inner, depth+1); err != nil {
@@ -252,13 +292,19 @@ func (r *reader) fed(s script, words []word, h *syntax.Redirect, may bool, depth
 	return nil
 }
 
-func (r *reader) add(words []word) {
-	c := Command{Words: make([]string, len(words)), Literal: true}
+// add adds the command words, whose own entries are own, behind those of the script it is in.
+func (r *reader) add(words []word, own []Prefix) error {
+	around, err := r.inherit()
+	if err != nil {
+		return err
+	}
+	c := Command{Words: make([]string, len(words)), Literal: true, Prefixes: append(around, own...)}
 	for i, w := range words {
 		c.Words[i] = w.text
 		c.Literal = c.Literal && w.literal
 	}
 	r.out = append(r.out, c)
+	return nil
 }
 
 // scriptOf is the script the command words hands to a shell to read: that of sh -c and its like

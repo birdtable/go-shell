@@ -149,8 +149,7 @@ func (r *reader) declaration(s script, d *syntax.DeclClause) error {
 		}
 		words = append(words, w)
 	}
-	r.add(words)
-	return nil
+	return r.add(words, nil)
 }
 
 // assignment is one argument of a declaration: an option or a name, or a name with its value.
