@@ -24,3 +24,4 @@ shell/bash	TestCommandsRefusesWhatItCannotRead	all	Commands answers ErrUnparsed 
 shell/bash	TestCommandsRemovesQuotesAndMarksExpansions	all	Commands gives words with their quotes removed, and Literal is false when a word holds something the shell expands.
 shell/bash	TestCommandsStripsWrappersAndTheirOptions	all	Commands leaves out leading assignments and the wrappers it names, with their options and values.
 shell/bash	TestCommandsTakesQuotedTextAndHeredocsAsData	all	Commands takes a quoted string, a comment and the text of a heredoc that feeds no shell as data.
+shell/bash	TestCommandsGivesTheAssignmentsAndWrappers	all	Commands gives each command the assignments and wrappers that stood before it and around its script, outermost first.
