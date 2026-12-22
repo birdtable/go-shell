@@ -119,8 +119,17 @@ type reader struct {
 // and nameref are commands too.
 //
 // Leading assignments are left out of Words, and so are the wrappers env, command, builtin, exec,
-// nohup, time, nice, timeout, sudo and doas, each known by its base name, with their options; all of
-// these are the command's Prefixes. A wrapper with no command after it is given as written. An
+// nohup, time, nice, timeout, sudo and doas, with their options; all of these are the command's
+// Prefixes.
+//
+// A wrapper, a shell and a busybox applet are known by the name of the program: what follows the last
+// /, \ or :, without the dots and spaces it ends in and then without one .exe, in any case, so
+// "C:\...\env.exe" and ENV are env on every system. A guard that looks for a program, git for one,
+// matches Words[0] the same way: git.exe, GIT and "C:\...\git.exe" are git. A .cmd or .bat file is not
+// known by the name before its dot. eval, trap, exec and builtin are the shell's own, and known only as
+// written, with or without a / path before them.
+//
+// A wrapper with no command after it is given as written. An
 // assignment that is a whole command (GIT_DIR=x; git push) is not returned and is in no Prefixes,
 // though it reaches a program where the name is exported already or set -a is on: a caller that
 // guards a command holds on export NAME, declare -x and set -a, which it is given. What stands before a
@@ -361,12 +370,12 @@ func joined(words []word) script {
 
 // shellArgs are the arguments of the shell words runs, if it runs one.
 func shellArgs(words []word) ([]word, bool) {
-	switch path.Base(words[0].text) {
+	switch knownAs(words[0].text) {
 	case "sh", "bash", "zsh", "dash", "ksh", "rbash", "ash", "mksh":
 		return words[1:], true
 	case "busybox":
 		if len(words) > 1 {
-			switch path.Base(words[1].text) {
+			switch knownAs(words[1].text) {
 			case "sh", "ash", "bash":
 				return words[2:], true
 			}
