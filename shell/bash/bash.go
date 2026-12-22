@@ -27,7 +27,7 @@ import (
 
 // ErrUnparsed is a line Commands could not read: a syntax error, a line longer than Limits.Bytes,
 // scripts nested past Limits.Depth, scripts that together are too long to read (the words env -S
-// makes it copy count too), an option of sudo, doas or env that it does not know, or a long option of
+// makes it copy and the Prefixes a script's commands carry count too), an option of sudo, doas or env that it does not know, or a long option of
 // time, nice or timeout that it does not know. The error says which. A caller that guards a command
 // treats such a line as one that may run it.
 var ErrUnparsed = errors.New("bash: line not parsed")
@@ -122,7 +122,11 @@ type reader struct {
 // these are the command's Prefixes. A wrapper with no command after it is given as written. An
 // assignment that is a whole command (GIT_DIR=x; git push) is not returned and is in no Prefixes,
 // though it reaches a program where the name is exported already or set -a is on: a caller that
-// guards a command holds on export NAME, declare -x and set -a, which it is given.The script of sh, bash, zsh, dash, ksh, rbash, ash or mksh
+// guards a command holds on export NAME, declare -x and set -a, which it is given. What stands before a
+// function's call is on the call alone, not on the commands of the function's body
+// (f() { git push; }; GIT_DIR=x f), so a guard reads the Prefixes of every command of the line.
+//
+// The script of sh, bash, zsh, dash, ksh, rbash, ash or mksh
 // (or busybox sh) with -c, the words of eval, and the action of trap, are read as Bash in turn, and
 // their commands take the place of that command.
 //

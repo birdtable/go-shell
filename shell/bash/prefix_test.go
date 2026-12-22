@@ -62,6 +62,8 @@ func TestCommandsGivesTheAssignmentsAndWrappers(t *testing.T) {
 		{"env -C $d git push", push, []string{"W?:env|-C|$d"}},
 		{"export GIT_DIR=x; git push", push, nil},
 		{"cd x && git push", push, nil},
+		{"GIT_DIR=x bash -c 'a'; git push", push, nil},
+		{"GIT_DIR=x f", "f", []string{"A:GIT_DIR=x"}},
 		{"GIT_DIR=x; git push", push, nil},
 		{"env A=b", "env|A=b", nil},
 		{"sudo env A=b", "env|A=b", []string{"W:sudo"}},
@@ -78,6 +80,18 @@ func TestCommandsGivesTheAssignmentsAndWrappers(t *testing.T) {
 		if got := entries(last.Prefixes); !slices.Equal(got, c.want) {
 			t.Errorf("%q: entries %q, want %q", c.line, got, c.want)
 		}
+	}
+}
+
+// What it costs when this fails: a guard does not see what a shell that may run its input was given.
+func TestCommandsGivesAShellThatMayReadItsInputItsOwnEntries(t *testing.T) {
+	t.Parallel()
+	cmds, err := bash.Commands("X=1 bash $f <<EOF\ngit push\nEOF", bash.Limits{})
+	if err != nil || len(cmds) != 2 {
+		t.Fatalf("%d commands, %v, want the shell and the push", len(cmds), err)
+	}
+	if got, want := entries(cmds[0].Prefixes), []string{"A:X=1"}; !slices.Equal(got, want) {
+		t.Errorf("the shell: entries %q, want %q", got, want)
 	}
 }
 
