@@ -76,6 +76,6 @@ func TestCommandsGivesEvalAndTrapWithAnExpandedNameTheirOwnWords(t *testing.T) {
 		`env -S"eval 'echo \\'$x\\''"`,
 		`env --split-string="eval 'echo \\'$x\\''"`,
 	} {
-		given(t, line, "eval|echo|'$x'", "echo|$x")
+		given(t, line, "eval|echo '$x'", "echo|$x")
 	}
 }
