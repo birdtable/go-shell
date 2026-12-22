@@ -26,7 +26,7 @@ go tool -modfile=tools/task.mod task release    # every test and every check, as
 - `pre-commit` is the one to run before a commit: formatting, vet, lint, the workflows, the
   Taskfile and a scan of the staged files for secrets. It runs no tests.
 - `pre-push` runs on each push and tests nothing: `hatch leak` checks what the push would publish
-  (a change to `hooks/`, private names and paths, secrets), then `hatch fmt` checks gofmt. It reads
+  (a change to `hooks/` other than hatch's shim, private names and paths, secrets), then `hatch fmt` checks gofmt. It reads
   the private-names list from the file `GRAGAS_NAMES_FILE` names, and refuses a push without it.
 - `release` runs every test and every check, the module audit and licences among them.
 
