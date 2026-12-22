@@ -72,13 +72,30 @@ func wrapperNamed(name string) (wrapper, bool) {
 	return wrapper{}, false
 }
 
+// knownAs is the name a program is known by, from the text of the word that names it: what follows the
+// last /, \ or :, without the dots and spaces it ends in, which Windows drops, then without one .exe,
+// in any case. It is "" for eval, trap, exec and builtin written in any other way than the shell's
+// own: those are the shell's, and no file has their part.
+func knownAs(text string) string {
+	name := strings.TrimRight(text[strings.LastIndexAny(text, `/\:`)+1:], ". ")
+	// ToLower takes the Kelvin sign to k but leaves ſ, which macOS's file system reads as s.
+	name = strings.TrimSuffix(strings.ReplaceAll(strings.ToLower(name), "ſ", "s"), ".exe")
+	switch name {
+	case "eval", "trap", "exec", "builtin":
+		if path.Base(text) != name {
+			return ""
+		}
+	}
+	return name
+}
+
 // unwrap takes the wrappers off words, each with its options and the assignments after it, and
 // leaves the command they run, with an entry for each thing it took off, in order. words is not
 // empty, and neither is the command: a wrapper with no command after it stays, with no entry.
 func (r *reader) unwrap(words []word) ([]word, []Prefix, error) {
 	var taken []Prefix
 	for {
-		name := path.Base(words[0].text)
+		name := knownAs(words[0].text)
 		w, ok := wrapperNamed(name)
 		if !ok {
 			return words, taken, nil
