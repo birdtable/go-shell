@@ -1,3 +1,0 @@
-kind: Security
-body: "shell/bash: `Commands` returns `ErrUnparsed` for a `'…'` with a `$(`, `${`, `$[` or backquote in a `${…}` that is in double quotes, in an unquoted here-document or in arithmetic. Write the default without the single quotes, or set it in a line before. Where a here-document in a substitution is refused, the error says to write the text to a file and pass the file."
-time: 2026-12-23T19:40:00Z
