@@ -56,6 +56,46 @@ func TestQuoteCmdStartsAProgramUnderEveryCharacter(t *testing.T) {
 	}
 }
 
+// What it costs when this fails: a line written for Cmd runs a built-in command in the place of a program whose
+// name begins with the built-in's. It is not parallel: it sets PATH.
+func TestQuoteCmdStartsAProgramNamedBehindABuiltIn(t *testing.T) {
+	_, program := argvInAFolderCmdNeedsQuotesFor(t)
+	here, onPath := t.TempDir(), t.TempDir()
+	put := func(path string) {
+		if err := os.WriteFile(path, program, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, b := range []string{"ver", "echo"} {
+		// In the current folder: named without the extension, and, the control, with it.
+		put(filepath.Join(here, b+".x.exe"))
+		putProgram(t, filepath.Join(here, b, "argv.exe"), program)
+		for _, name := range []string{b + ".x", b + `\argv`, b + `\argv.exe`} {
+			startsEveryWay(t, here, name)
+		}
+	}
+	// On PATH and not in the current folder.
+	t.Setenv("PATH", onPath+string(os.PathListSeparator)+os.Getenv("PATH"))
+	empty := t.TempDir()
+	for _, b := range []string{"ver", "echo"} {
+		for _, name := range []string{b + ".exe", b + ".x.exe", b + "+x.exe"} {
+			put(filepath.Join(onPath, name))
+			startsEveryWay(t, empty, name)
+		}
+	}
+	// Quote refuses a % and a ! in a first word, and QuoteInFile takes them.
+	for _, name := range []string{"ver%x.exe", "ver!x.exe"} {
+		put(filepath.Join(here, name))
+		line, err := shell.QuoteInFile(shell.Cmd, []string{name, "c d"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err := inABatchFile(t, here, line); !slices.Equal(handed(out), []string{"c d"}) {
+			t.Errorf("QuoteInFile of %q in a batch file: %q, %v from %q", name, out, err, line)
+		}
+	}
+}
+
 // startsEveryWay runs the lines of Quote and QuoteInFile for name in dir, from a batch file, at a prompt and under
 // /d /s /c.
 func startsEveryWay(t *testing.T, dir, name string) {
