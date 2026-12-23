@@ -14,12 +14,14 @@ import (
 func TestProgramDialectIsTheDialectOfAShellsName(t *testing.T) {
 	t.Parallel()
 	type answer struct {
-		d    shell.Dialect
-		none bool
+		d     shell.Dialect
+		none  bool
+		other bool
 	}
 	var (
 		notShell  = answer{}
 		noDialect = answer{none: true}
+		another   = answer{none: true, other: true}
 		posix     = answer{d: shell.POSIX}
 		msys      = answer{d: shell.MSYS}
 		ps        = answer{d: shell.PowerShell}
@@ -28,8 +30,8 @@ func TestProgramDialectIsTheDialectOfAShellsName(t *testing.T) {
 	rows := map[string]struct{ unix, windows answer }{
 		"cmd":          {notShell, cmd},
 		"powershell":   {notShell, ps},
-		"wsl":          {notShell, noDialect},
-		"wslhost":      {notShell, noDialect},
+		"wsl":          {notShell, another},
+		"wslhost":      {notShell, another},
 		"pwsh":         {ps, ps},
 		"pwsh-preview": {ps, ps},
 		"pwsh-lts":     {ps, ps},
@@ -49,8 +51,8 @@ func TestProgramDialectIsTheDialectOfAShellsName(t *testing.T) {
 		for _, program := range []string{name, name + ".exe", strings.ToUpper(name), strings.ToUpper(name) + ".EXE"} {
 			for s, want := range map[shell.System]answer{shell.SystemUnix: row.unix, shell.SystemWindows: row.windows} {
 				d, err := shell.ProgramDialect(s, program)
-				if d != want.d || errors.Is(err, shell.ErrNoDialect) != want.none || (err != nil) != want.none {
-					t.Errorf("ProgramDialect(%d, %q) = %v, %v, want %v, no dialect %t", s, program, d, err, want.d, want.none)
+				if d != want.d || errors.Is(err, shell.ErrNoDialect) != want.none || errors.Is(err, shell.ErrOtherSystem) != want.other || (err != nil) != want.none {
+					t.Errorf("ProgramDialect(%d, %q) = %v, %v, want %v, no dialect %t, another system's %t", s, program, d, err, want.d, want.none, want.other)
 				}
 			}
 		}
@@ -59,11 +61,11 @@ func TestProgramDialectIsTheDialectOfAShellsName(t *testing.T) {
 	for program, want := range map[string]answer{
 		"bash ": msys, "bash.": msys, "bash.exe.": msys, "bash.exe ": msys, "ſh": msys, "baſh": msys,
 		"/usr/bin/bash": msys, `C:\Program Files\Git\bin\bash.exe`: msys, "C:cmd.exe": cmd, "cmd.exe ": cmd,
-		`C:\Windows\System32\CMD.EXE`: cmd, "/usr/local/bin/fish": noDialect,
+		`C:\Windows\System32\CMD.EXE`: cmd, "/usr/local/bin/fish": noDialect, `C:\Windows\System32\wsl.exe`: another,
 	} {
 		d, err := shell.ProgramDialect(shell.SystemWindows, program)
-		if d != want.d || errors.Is(err, shell.ErrNoDialect) != want.none {
-			t.Errorf("ProgramDialect(SystemWindows, %q) = %v, %v, want %v, no dialect %t", program, d, err, want.d, want.none)
+		if d != want.d || errors.Is(err, shell.ErrNoDialect) != want.none || errors.Is(err, shell.ErrOtherSystem) != want.other {
+			t.Errorf("ProgramDialect(SystemWindows, %q) = %v, %v, want %v, no dialect %t, another system's %t", program, d, err, want.d, want.none, want.other)
 		}
 	}
 	for _, s := range []shell.System{0, 3} {

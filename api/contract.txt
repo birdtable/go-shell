@@ -1,6 +1,6 @@
 shell	TestDotDotAfterALinkIsReadAsSystemPathSays	all	A ".." after a link is read by a native program, by bash's cd and by cd -P, and on Windows by Git Bash's cat, as SystemPath's doc says.
 shell	TestLocalSystemIsTheSystemOfTheProcess	all	LocalSystem is SystemWindows on Windows and SystemUnix on every other system.
-shell	TestProgramDialectIsTheDialectOfAShellsName	all	ProgramDialect gives a shell's Dialect by its name in any case, with or without .exe, on each System, ErrNoDialect for a shell there is none for, and 0 and nil for a name that is no shell known here.
+shell	TestProgramDialectIsTheDialectOfAShellsName	all	ProgramDialect gives a shell's Dialect by its name in any case, with or without .exe, on each System, ErrNoDialect for a shell there is none for, ErrOtherSystem too for wsl and wslhost on Windows, and 0 and nil for a name that is no shell known here.
 shell	TestQuoteCmdIsReadBackByCmdExe	windows	A line Quote writes for Cmd, run by cmd.exe itself, gives a native program the argv that was quoted.
 shell	TestQuoteCmdLineUnderPlainSlashC	windows	Under plain cmd /d /c a line that starts with a double quote can fail to start the program, and an & in the name starts a second command.
 shell	TestQuoteCmdStartsAProgramCmdWouldCut	windows	A line Quote writes for Cmd starts a program in a folder whose name cmd would cut or read as its own, in a batch file, at a prompt and under cmd /d /s /c.
