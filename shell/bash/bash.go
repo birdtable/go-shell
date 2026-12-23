@@ -192,6 +192,18 @@ type reader struct {
 // word, and is ErrUnparsed where the parser starts or ends the document elsewhere, or where it is in
 // backquotes. So is one in a substitution with a line that starts with its end word and goes on to a ).
 //
+// A here-document in $(…), <(…) or >(…) is read where the substitution is closed after the document's
+// lines, by the ) that a count of parentheses finds too, or where the count finds none; elsewhere the
+// line is ErrUnparsed. The count goes from the substitution's start towards the end of the text and
+// takes the lines of here-documents as shell text. It passes over '…', $'…', "…", a backquote pair, a
+// byte after a backslash, and a comment: here a # after a blank or a newline, with each backslash and
+// newline taken out, up to the end of a line that no backslash joins to the next. A "…" that holds a
+// $( or ${ with a quote, a backslash or a comment in it, or one not closed before the string's end, is
+// not counted over, and the line is ErrUnparsed, as is one whose counts would read too much.
+//
+// In the body of a here-document with an unquoted end word, a $(, backquote or ${ that holds a
+// backslash before a line end or, under <<-, a line that starts with a tab, is ErrUnparsed.
+//
 // A line it cannot read is ErrUnparsed, and no command is returned with it.
 func Commands(line string, l Limits) ([]Command, error) {
 	if l.Depth <= 0 {

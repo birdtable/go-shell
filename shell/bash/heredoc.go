@@ -25,6 +25,8 @@ type parsedDoc struct {
 	r *syntax.Redirect
 	// inside is set for one in a substitution, and backquoted for one in backquotes at any depth.
 	inside, backquoted bool
+	// around are the substitutions it is in.
+	around []substitution
 }
 
 // hereDocs is the here-documents of file in the order of their words, or the error of a comment in it
@@ -65,18 +67,23 @@ func inSubstitutions(r *syntax.Redirect, around []syntax.Node) parsedDoc {
 		switch a := a.(type) {
 		case *syntax.CmdSubst:
 			d.inside, d.backquoted = true, d.backquoted || a.Backquotes
+			d.around = append(d.around, substitution{int(a.Left.Offset()) + len("$("), int(a.Right.Offset())})
 		case *syntax.ProcSubst:
 			d.inside = true
+			d.around = append(d.around, substitution{int(a.OpPos.Offset()) + len("<("), int(a.Rparen.Offset())})
 		}
 	}
 	return d
 }
 
 // ends is the error of a here-document of docs that is in backquotes, has an end word that is not one
-// plain or quoted string, or that the parser does not start and end where a search of the text does.
+// plain or quoted string, or that the parser does not start and end where a search of the text does;
+// of a substitution around one that a count of its parentheses does not end where the parser does; and
+// of a substitution in the body of one that joined lines or tabs change.
 func (s script) ends(docs []parsedDoc) error {
 	// after is, for the start of the line after an opening one, where the next of its documents starts.
 	after := map[int]int{}
+	count := newCounter(s.text)
 	for _, doc := range docs {
 		// Bash takes a backslash off some pairs in backquotes before it reads what is in them.
 		if doc.backquoted {
@@ -99,6 +106,9 @@ func (s script) ends(docs []parsedDoc) error {
 			return fmt.Errorf("%w: a here-document may not end where it is read to", ErrUnparsed)
 		}
 		after[line] = min(to+1, len(s.text))
+		if err := count.document(doc, from, !quoted); err != nil {
+			return err
+		}
 	}
 	return nil
 }
