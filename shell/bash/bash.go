@@ -209,9 +209,12 @@ type reader struct {
 //
 // A substitution with a here-document that starts with a # is ErrUnparsed, whatever the count finds.
 //
-// A <( or >( is counted both with its comments and without them. A here-document in a substitution
-// in a ${…}, a $[…], a ((…)), a for ((…)) or the subscript of an assignment is ErrUnparsed, as is one
-// with a $' in a substitution in the body of another here-document.
+// A <( or >( is counted both with its comments and without them. A here-document in a substitution is
+// read only where all around it is of these: a command's word, bare or in "…", an assignment's value, a
+// redirection's target or unquoted body, another $(…), <(…) or >(…), $((…)), the elements of a=(…),
+// [[…]], a case word or pattern, and the commands that hold commands. Anywhere else, as in ${…},
+// $[…], ((…)), a for ((…)) or an assignment's subscript, the line is ErrUnparsed, as is one with a $' in
+// a here-document of a substitution in the body of another.
 //
 // In the body of a here-document with an unquoted end word, a $(, backquote or ${ that holds a
 // backslash before a line end or, under <<-, a line that starts with a tab, is ErrUnparsed.

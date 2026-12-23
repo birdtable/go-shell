@@ -28,8 +28,8 @@ type parsedDoc struct {
 	inside, backquoted bool
 	// around are the substitutions it is in.
 	around []substitution
-	// within names what it is in that no here-document is read in, or is empty.
-	within string
+	// elsewhere is set where a node around it is not one that reads allows.
+	elsewhere bool
 	// nested is set for one in a substitution in the body of another here-document.
 	nested bool
 }
@@ -71,23 +71,10 @@ func inSubstitutions(r *syntax.Redirect, around []syntax.Node) parsedDoc {
 	// quoted is set from a "…" to the next substitution in it.
 	quoted := false
 	for i, a := range around {
+		d.elsewhere = d.elsewhere || (i+1 < len(around) && !reads(a, around[i+1]))
 		switch a := a.(type) {
 		case *syntax.DblQuoted:
 			quoted = true
-		case *syntax.ParamExp:
-			d.within = "a ${…}"
-		case *syntax.ArithmExp:
-			if a.Bracket {
-				d.within = "a $[…]"
-			}
-		case *syntax.ArithmCmd:
-			d.within = "a ((…))"
-		case *syntax.CStyleLoop:
-			d.within = "a for ((…))"
-		case *syntax.Assign:
-			if i+1 < len(around) && around[i+1] == syntax.Node(a.Index) {
-				d.within = "a subscript"
-			}
 		case *syntax.Redirect:
 			if i+1 < len(around) && a.Hdoc != nil && around[i+1] == syntax.Node(a.Hdoc) {
 				d.nested = true
@@ -103,6 +90,27 @@ func inSubstitutions(r *syntax.Redirect, around []syntax.Node) parsedDoc {
 		}
 	}
 	return d
+}
+
+// reads says whether a here-document is read in a substitution that n is around, under being the next
+// node towards it. A node that is not named here is one in which none is.
+func reads(n, under syntax.Node) bool {
+	switch n := n.(type) {
+	case *syntax.File, *syntax.Stmt, *syntax.CallExpr, *syntax.DeclClause, *syntax.BinaryCmd,
+		*syntax.Subshell, *syntax.Block, *syntax.IfClause, *syntax.WhileClause, *syntax.ForClause,
+		*syntax.FuncDecl, *syntax.CaseClause, *syntax.CaseItem, *syntax.TestClause, *syntax.BinaryTest,
+		*syntax.UnaryTest, *syntax.ParenTest, *syntax.ArrayExpr, *syntax.Redirect, *syntax.Word,
+		*syntax.DblQuoted, *syntax.CmdSubst, *syntax.ProcSubst, *syntax.BinaryArithm,
+		*syntax.UnaryArithm, *syntax.ParenArithm:
+		return true
+	case *syntax.ArithmExp:
+		return !n.Bracket
+	case *syntax.Assign:
+		return under != syntax.Node(n.Index)
+	case *syntax.ArrayElem:
+		return under != syntax.Node(n.Index)
+	}
+	return false
 }
 
 // ends is the error of a here-document of docs that is in backquotes, has an end word that is not one
