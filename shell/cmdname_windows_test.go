@@ -22,13 +22,21 @@ func TestQuoteCmdStartsAProgramUnderEveryCharacter(t *testing.T) {
 	t.Parallel()
 	_, program := argvInAFolderCmdNeedsQuotesFor(t)
 	// A first word that starts with (, without a folder and with one, then each character a file name may hold and
-	// Quote does not refuse, letters and digits left out. ver is a harmless built-in command.
+	// Quote does not refuse, letters and digits left out, alone and behind each of some built-in commands, which cmd
+	// does not all read alike; and each built-in's name alone. None of them does harm here or waits for a key.
+	builtins := []string{"ver", "echo", "cd", "dir", "rem", "set", "type", "title", "md", "rd"}
 	names := []string{`(a).exe`, `(a)\argv.exe`}
+	for _, b := range builtins {
+		names = append(names, b+".exe")
+	}
 	for c := ' '; c <= '~'; c++ {
 		if unicode.IsLetter(c) || unicode.IsDigit(c) || strings.ContainsRune(`\/:*?"<>|%!`, c) {
 			continue
 		}
-		names = append(names, "ver"+string(c)+"x.exe", string(c)+"x.exe")
+		names = append(names, string(c)+"x.exe")
+		for _, b := range builtins {
+			names = append(names, b+string(c)+"x.exe")
+		}
 	}
 	for _, name := range names {
 		t.Run(fmt.Sprintf("%x", name), func(t *testing.T) {
