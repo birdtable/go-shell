@@ -22,6 +22,12 @@ func TestQuoteInFileWritesOneLineOfAScript(t *testing.T) {
 	}{
 		{shell.Cmd, []string{`C:\x.exe`, "%PATH%", "!"}, `C:\x.exe %%PATH%% !`},
 		{shell.Cmd, []string{`C:\a b\100%.exe`, "a b", "&"}, `"C:\a b\100%%.exe" ^"a b^" ^&`},
+		// Each of these takes the plain quotes with no space beside it: cmd would cut the name there, or read a label or @.
+		{shell.Cmd, []string{`C:\a=b\x.exe`, "z"}, `"C:\a=b\x.exe" z`},
+		{shell.Cmd, []string{`C:\a,b\x.exe`, "z"}, `"C:\a,b\x.exe" z`},
+		{shell.Cmd, []string{`C:\a;b\x.exe`, "z"}, `"C:\a;b\x.exe" z`},
+		{shell.Cmd, []string{":x", "z"}, `":x" z`},
+		{shell.Cmd, []string{"@x", "z"}, `"@x" z`},
 		{shell.POSIX, []string{"printf", "%s", "a b", "a\u200bb"}, "printf %s 'a b' 'a\u200bb'"},
 		{shell.POSIX, nil, ""},
 	} {

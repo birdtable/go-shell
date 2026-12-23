@@ -91,6 +91,23 @@ func TestQuoteInFileIsReadBackByABatchFile(t *testing.T) {
 			t.Errorf("code page 65001: the program got %q, want %q", got, want)
 		}
 	}
+	// cmd cuts a program's name at =, a comma and a semicolon too, so each takes the plain quotes with no space beside it.
+	for _, name := range []string{"a=b", "a,b", "a;b"} {
+		other := filepath.Join(t.TempDir(), name, "argv.exe")
+		if err := os.Mkdir(filepath.Dir(other), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(other, program, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		line, err := shell.QuoteInFile(shell.Cmd, []string{other, "z"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := read("65001", line); err != nil || !slices.Equal(got, []string{"z"}) {
+			t.Errorf("a program in a folder %q: %q, %v from %q, want [\"z\"]", name, got, err, line)
+		}
+	}
 	// The doc's condition, measured: under another code page the same line gives other characters.
 	if got := run("437", []string{"é"}); slices.Equal(got, []string{"é"}) {
 		t.Errorf("code page 437: the program got %q as written, so the doc's condition is wrong", got)
