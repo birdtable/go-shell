@@ -176,16 +176,17 @@ type reader struct {
 // as printf's \r does, is not read.
 //
 // $'…' is decoded as Bash decodes it, \cX among its escapes, and an escape that gives a NUL ends it.
-// A line is ErrUnparsed where Bash's releases or the locale differ: \u or \U with a digit, \c?, \c\\,
-// \c at the end, and \c before a byte 0x01 or one of 0x80 or above. $"…" is ErrUnparsed: it may be
-// translated, and the line does not show to what. $'…' is ErrUnparsed too in a script for any shell
-// but bash and rbash, which may not know it, and in what eval or trap reads there.
+// A line is ErrUnparsed on these escapes, which Bash's release or the locale decides: \u or \U with a
+// digit, \c?, \c\\, \c at the end, and \c before a byte 0x01 or one of 0x80 or above. $"…" is
+// ErrUnparsed: it may be translated, and the line does not show to what. $'…' is ErrUnparsed too in a
+// script for any shell but bash and rbash, which may not know it, and in what eval or trap reads there.
 //
 // So is a text, the line or a script in it, that holds a $, one or more backslashes and a newline in a
 // row, or a comment that ends in a backslash, or a carriage return both at a line end and elsewhere.
-// So is a here-document whose end word is not one plain or quoted string, and one that the parser does
-// not have start and end where Bash does in the text, or that is in backquotes. So is one in a
-// substitution with a line that starts with its end word and goes on to a ).
+// So is a here-document whose end word is not one plain or quoted string. Commands looks in the text
+// for the lines of each, from the line after the one that opens it to the first line that is the end
+// word, and is ErrUnparsed where the parser starts or ends the document elsewhere, or where it is in
+// backquotes. So is one in a substitution with a line that starts with its end word and goes on to a ).
 //
 // A line it cannot read is ErrUnparsed, and no command is returned with it.
 func Commands(line string, l Limits) ([]Command, error) {

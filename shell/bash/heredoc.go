@@ -9,10 +9,9 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// unsure is the error of what the parser may read otherwise than Bash does in file, the parse of s: a
-// comment that ends in a backslash, after which the parser reads on in the same command, and a
-// here-document whose start or end the parser does not have where Bash has it. Both are found here from
-// the text, by Bash's rules, and the parser is trusted for neither.
+// unsure is the error of these forms in file, the parse of s: a comment that ends in a backslash, after
+// which the parser reads on in the same command, and a here-document that ends refuses. Bash reads on
+// after such a comment's line.
 func (s script) unsure(file *syntax.File) error {
 	docs, err := s.hereDocs(file)
 	if err != nil {
@@ -73,8 +72,8 @@ func inSubstitutions(r *syntax.Redirect, around []syntax.Node) parsedDoc {
 	return d
 }
 
-// ends is the error of a here-document of docs whose start or end the parser does not have where Bash
-// has it.
+// ends is the error of a here-document of docs that is in backquotes, has an end word that is not one
+// plain or quoted string, or that the parser does not start and end where a search of the text does.
 func (s script) ends(docs []parsedDoc) error {
 	// after is, for the start of the line after an opening one, where the next of its documents starts.
 	after := map[int]int{}
