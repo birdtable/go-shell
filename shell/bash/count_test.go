@@ -66,6 +66,14 @@ func TestCommandsRefusesASubstitutionWhoseEndACountPutsElsewhere(t *testing.T) {
 	}
 }
 
+// What it costs when this fails: a short line holds the caller's guard for a time that grows with the
+// square of its length.
+func TestCommandsRefusesCountsThatReadTooMuch(t *testing.T) {
+	t.Parallel()
+	// Each count of these runs to the end of the text and finds no close.
+	refused(t, strings.Repeat(substituted("( zz", ""), 40))
+}
+
 // What it costs when this fails: an ordinary command is refused, or one of its commands is not given.
 func TestCommandsReadsASubstitutionThatEndsWhereItIsRead(t *testing.T) {
 	t.Parallel()
