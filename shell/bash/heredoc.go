@@ -73,18 +73,27 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, error) {
 		}
 		return true
 	})
+	if e := s.hashAfterPart(hashes, ends); e != nil {
+		err = e
+	}
+	// Bash reads them in the order of their words, which the walk does not keep.
+	slices.SortFunc(docs, func(a, b parsedDoc) int { return cmp.Compare(a.r.Word.End().Offset(), b.r.Word.End().Offset()) })
+	return docs, err
+}
+
+// hashAfterPart is the error of a comment of s, its # at one of hashes, that starts where one of ends
+// is, the ends of the parts of words.
+func (s script) hashAfterPart(hashes []uint, ends map[uint]bool) error {
 	for _, at := range hashes {
 		// Bash takes a # that follows a word with no blank as more of the word.
 		// The parser may put the end of a part among the joined lines that follow it.
 		for end := len(joinedBefore(s.text, int(at))); end <= int(at); end++ {
 			if ends[uint(end)] {
-				err = fmt.Errorf("%w: a # right after a quoted part or a substitution is read as a comment; write a blank before the #, or quote it", ErrUnparsed)
+				return fmt.Errorf("%w: a # right after a quoted part or a substitution is read as a comment; write a blank before the #, or quote it", ErrUnparsed)
 			}
 		}
 	}
-	// Bash reads them in the order of their words, which the walk does not keep.
-	slices.SortFunc(docs, func(a, b parsedDoc) int { return cmp.Compare(a.r.Word.End().Offset(), b.r.Word.End().Offset()) })
-	return docs, err
+	return nil
 }
 
 // joinedBefore is text up to at, without the backslashes and newlines that join its last line to

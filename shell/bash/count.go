@@ -131,11 +131,12 @@ func (c *counter) check(s substitution, from int) error {
 	return nil
 }
 
-// again is the error of the reading of s with l, from its opening to where the count closes it,
+// again is the error of the reading of w.s with l, from its opening to where the count closes it,
 // replaced by a substitution that runs ":". That reading must give no other command than those of
-// s, which start at from in r.out, save the ":". all are the later ends found in s: that reading passes over
-// those of a substitution that opens before l, which the caller reads again itself.
-func (r *reader) again(s script, parsed string, in byte, depth int, l overrun, all []overrun, from int) error {
+// w.s, which start at w.from in r.out, save the ":". w.later are the later ends found in w.s: that reading
+// passes over those of a substitution that opens before l, which the caller reads again itself.
+func (r *reader) again(w reading, l overrun) error {
+	s := w.s
 	refused := fmt.Errorf("%w: a substitution with a here-document may not end where it is read to"+passAFile, ErrUnparsed)
 	if r.reread++; r.reread > rereads || slices.ContainsFunc(s.expanded, func(e span) bool { return e.end > l.open }) {
 		return refused
@@ -146,7 +147,7 @@ func (r *reader) again(s script, parsed string, in byte, depth int, l overrun, a
 	shorter := s
 	shorter.text = cut(s.text)
 	shorter.readAgain = map[span]bool{}
-	for _, p := range all {
+	for _, p := range w.later {
 		switch {
 		case p.open >= l.open:
 		case p.at <= l.open:
@@ -155,7 +156,7 @@ func (r *reader) again(s script, parsed string, in byte, depth int, l overrun, a
 			shorter.readAgain[span{p.open, p.at - (l.at - l.open - 1)}] = true
 		}
 	}
-	if err := second.walk(shorter, cut(parsed), in, depth); err != nil {
+	if err := second.walk(shorter, cut(w.parsed), w.in, w.depth); err != nil {
 		return err
 	}
 	r.reread, r.budget = second.reread, second.budget
@@ -170,7 +171,7 @@ func (r *reader) again(s script, parsed string, in byte, depth int, l overrun, a
 		return out
 	}
 	var first []Command
-	for _, c := range r.out[from:] {
+	for _, c := range r.out[w.from:] {
 		c.Words, c.Prefixes = replaced(c.Words), slices.Clone(c.Prefixes)
 		for i := range c.Prefixes {
 			c.Prefixes[i].Words = replaced(c.Prefixes[i].Words)

@@ -383,12 +383,33 @@ func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 		}
 		return err == nil
 	})
-	for _, l := range later {
-		if err == nil && !s.readAgain[span{l.open, l.at}] {
-			err = r.again(s, parsed, in, depth, l, later, from)
+	if err != nil {
+		return err
+	}
+	return r.readLater(reading{s: s, parsed: parsed, in: in, depth: depth, later: later, from: from})
+}
+
+// reading is one walk of a script: what walk was given, the later ends found in s, and from, where
+// the commands of s start in r.out.
+type reading struct {
+	s      script
+	parsed string
+	in     byte
+	depth  int
+	later  []overrun
+	from   int
+}
+
+// readLater reads w.s again with each later end that no reading before this one has taken.
+func (r *reader) readLater(w reading) error {
+	for _, l := range w.later {
+		if !w.s.readAgain[span{l.open, l.at}] {
+			if err := r.again(w, l); err != nil {
+				return err
+			}
 		}
 	}
-	return err
+	return nil
 }
 
 // refuses is the error of a part of s whose text the line does not give: a $"…" anywhere, and a $'…'
