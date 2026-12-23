@@ -54,8 +54,9 @@ var (
 	ErrControl = errors.New("holds a control or invisible character")
 	// ErrNotUTF8 is an argument that is not valid UTF-8: the error names the argument and the byte offset. A shell reads such a byte as it likes, and Cmd would rewrite it to U+FFFD.
 	ErrNotUTF8 = errors.New("is not valid UTF-8")
-	// ErrCmdChar is, in Cmd, an argument that holds % or !, which cmd expands whatever the quoting.
-	ErrCmdChar = errors.New("holds a character cmd expands inside any quoting")
+	// ErrCmdChar is, in Cmd, an argument that holds % or !, which cmd expands whatever the quoting, and in QuoteInFile a
+	// first word that holds a double quote, which names no file on Windows.
+	ErrCmdChar = errors.New("holds a character a Cmd line cannot carry")
 	// ErrPowerShellArg is, in PowerShell, an argument that Windows PowerShell passes to a program wrong whatever the quoting: one that
 	// holds a double quote (the four curly ones too), is empty, is --%, or holds whitespace as Unicode defines it and ends in a backslash.
 	ErrPowerShellArg = errors.New("holds what Windows PowerShell passes to a program wrong")
@@ -106,16 +107,7 @@ func Quote(d Dialect, argv []string) (string, error) {
 		if err := refuse(d, a, i == 0); err != nil {
 			return "", fmt.Errorf("shell: argument %d %w", i, err)
 		}
-		switch d {
-		case PowerShell:
-			words[i] = powerShell(a)
-		case Cmd:
-			words[i] = cmd(a)
-		case POSIX, MSYS:
-			words[i] = posix(a, i == 0)
-		case Windows:
-			words[i] = windows(a)
-		}
+		words[i] = word(d, a, i == 0)
 	}
 	line := strings.Join(words, " ")
 	// A quoted word first is a string to PowerShell, not a command: the call operator runs it.
@@ -126,6 +118,20 @@ func Quote(d Dialect, argv []string) (string, error) {
 		line = msysPrefix + line
 	}
 	return line, nil
+}
+
+// word writes a, which no refusal holds, as one word of d.
+func word(d Dialect, a string, first bool) string {
+	switch d {
+	case PowerShell:
+		return powerShell(a)
+	case Cmd:
+		return cmd(a)
+	case Windows:
+		return windows(a)
+	case POSIX, MSYS:
+	}
+	return posix(a, first)
 }
 
 func refuse(d Dialect, a string, first bool) error {

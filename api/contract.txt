@@ -2,6 +2,12 @@ shell	TestDotDotAfterALinkIsReadAsSystemPathSays	all	A ".." after a link is read
 shell	TestLocalSystemIsTheSystemOfTheProcess	all	LocalSystem is SystemWindows on Windows and SystemUnix on every other system.
 shell	TestProgramDialectIsTheDialectOfAShellsName	all	ProgramDialect gives a shell's Dialect by its name in any case, with or without .exe, on each System, ErrNoDialect for a shell there is none for, and 0 and nil for a name that is no shell known here.
 shell	TestQuoteCmdIsReadBackByCmdExe	windows	A line Quote writes for Cmd, run by cmd.exe itself, gives a native program the argv that was quoted.
+shell	TestQuoteInFileIsReadBackByABatchFile	windows	A line QuoteInFile writes for Cmd, in a batch file run by cmd with code page 65001, gives a native program the argv that was quoted.
+shell	TestQuoteInFileIsReadBackBySh	darwin,linux	A line QuoteInFile writes for POSIX, in a file run by sh, gives a program the argv that was quoted.
+shell	TestQuoteInFileNeedsItsCodePageInABatchFile	windows	In a batch file run by cmd under code page 932 or 936 an argument outside ASCII of a QuoteInFile line can run a second command, and under 437 é arrives changed.
+shell	TestQuoteInFileRefuses	all	QuoteInFile refuses NUL, a line end, a control, invalid UTF-8, in Cmd a best-fit rune and a first word with a double quote, and every Dialect but Cmd and POSIX.
+shell	TestQuoteInFileStartsTheProgramFromABatchFile	windows	A batch file run by cmd starts the program a QuoteInFile line names where cmd would cut the name bare.
+shell	TestQuoteInFileWritesOneLineOfAScript	all	QuoteInFile writes one line of a batch or sh file: % doubled in Cmd, a program path cmd would cut, or with a character outside ASCII, in quotes, invisible runes as they are.
 shell	TestQuoteMSYSIsThePOSIXLineBehindTheTwoAssignments	all	Quote in MSYS writes MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' and then the POSIX line, word for word, and the empty line for an empty argv.
 shell	TestQuoteMSYSLineGivesAProgramTheArgvInGitBash	windows	A line Quote writes for MSYS, run by the bash of Git for Windows, gives a native program the argv that was quoted, a word that starts with a slash among them.
 shell	TestQuoteMSYSRefusesEveryRuneOfTheBestFitTable	all	Quote refuses in MSYS every rune that Windows best-fit turns into a quote, a backslash, a space or a tab, with ErrBestFit, and POSIX quotes the same word.

@@ -54,5 +54,5 @@ func Example() {
 	// powershell git commit -m 'don''t panic'
 	// windows    git commit -m "don't panic"
 	// ["git" "commit" "-m" "don't panic"]
-	// shell: argument 1 holds a character cmd expands inside any quoting
+	// shell: argument 1 holds a character a Cmd line cannot carry
 }

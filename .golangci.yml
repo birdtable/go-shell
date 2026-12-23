@@ -814,12 +814,12 @@ linters:
       # cli.process.1: shell's Windows tests start cmd, Windows PowerShell, pwsh and the MSYS bashes to
       # read back what a program is given by the line Quote writes; the package has no other test that
       # starts a program.
-      - path: ^shell/(cmd|msys|powershell|windows)_windows_test\.go$
+      - path: ^shell/(cmd|infile|msys|powershell|windows)_windows_test\.go$
         linters: [depguard]
         text: "cli\\.process\\.1:"
       # supply.scans.3, G204: those tests build the program that prints its argv and start the shells,
       # by paths and lines the test makes.
-      - path: ^shell/(cmd|msys|powershell|windows)_windows_test\.go$
+      - path: ^shell/(cmd|infile|msys|powershell|windows)_windows_test\.go$
         linters: [gosec]
         text: "G204:"
       # cli.process.1: shell's test of a ".." after a link asks bash, and on Windows makes a junction with cmd.
@@ -828,6 +828,14 @@ linters:
         text: "cli\\.process\\.1:"
       # supply.scans.3, G204, G702: that test starts bash and cmd with lines made of its own temporary folder.
       - path: ^shell/dotdot_test\.go$
+        linters: [gosec]
+        text: "G(204|702):"
+      # cli.process.1: shell's test of QuoteInFile on POSIX runs sh on a script file it wrote.
+      - path: ^shell/infile_other_test\.go$
+        linters: [depguard]
+        text: "cli\\.process\\.1:"
+      # supply.scans.3, G204, G702: that test starts sh on a file in its own temporary folder.
+      - path: ^shell/infile_other_test\.go$
         linters: [gosec]
         text: "G(204|702):"
       # cli.process.1: internal/hookfiles' hook test starts sh on a copy of a file in hooks/, against a
@@ -897,7 +905,7 @@ linters:
         text: "Error return value of `fmt\\.Fprint(f|ln)?` is not checked"
       # arch.ports.24: shell's Windows tests hand cmd.exe a command line as it is written, which only
       # syscall.SysProcAttr's CmdLine does, and the module takes no golang.org/x/sys.
-      - path: ^shell/(cmd|windows)_windows_test\.go$
+      - path: ^shell/(cmd|infile|windows)_windows_test\.go$
         linters: [depguard]
         text: "arch\\.ports\\.24:"
       # arch.ports.24: internal/bestfit asks kernel32 which runes a code page best-fits, through the
