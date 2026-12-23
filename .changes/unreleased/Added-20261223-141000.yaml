@@ -1,3 +1,0 @@
-kind: Added
-body: shell's ProgramDialect says which Dialect a program's name reads, and tells a shell there is no dialect for (ErrNoDialect) from a name that is no shell known here. It reads a path or a name as shell/bash does, and holds go-console's names (wslhost, pwsh-preview and pwsh-lts among them) and rbash.
-time: 2026-12-23T14:10:00Z

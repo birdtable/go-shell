@@ -1,3 +1,0 @@
-kind: Fixed
-body: '`shell/bash`''s `Commands` reads the script of `sh` under every name of busybox, as `busybox64u.exe`.'
-time: 2026-12-23T15:32:00Z

@@ -1,3 +1,0 @@
-kind: Fixed
-body: '`shell/bash`''s `Commands` decodes `$''…''` as Bash does, `\cX`, `\x{…}` and every NUL among its escapes, and is `ErrUnparsed` where releases of Bash differ, as on `\u41` and `\c?`. It reads the script of `ksh93` as it does that of `ksh`.'
-time: 2026-12-23T15:25:00Z
