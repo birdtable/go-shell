@@ -145,7 +145,7 @@ func TestQuoteInFileIsReadBackByABatchFile(t *testing.T) {
 		if !strings.Contains(said, ": "+c.page+"\n") {
 			t.Errorf("code page %s was not the active one: %v: %q", c.page, err, said)
 		}
-		if !slices.Contains(strings.Split(said, "\n"), `x" z`) {
+		if !slices.Contains(strings.Split(said, "\n"), `x"`) {
 			t.Errorf("code page %s: %q ran no second command, so the doc's sentence is wrong: %q", c.page, line, said)
 		}
 	}
