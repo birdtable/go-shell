@@ -85,6 +85,8 @@ type script struct {
 	expanded []span
 	// notBash is true for one that a shell other than Bash may read, which need not know $'…'.
 	notBash bool
+	// readAgain holds the later ends, as open and at, that a reading further out reads again.
+	readAgain map[span]bool
 }
 
 // holds says whether n, read from s, holds any of what the shell around s expands.
@@ -196,10 +198,10 @@ type reader struct {
 //
 // A here-document in $(…), <(…) or >(…) is read where the substitution is closed after the document's
 // lines, and by the ) that a count of parentheses finds too, or where the count finds none. Where the
-// count closes it before that ) the line is ErrUnparsed, as it is where its two counts close it later at
-// two places. Where it closes it later, at one place, the line is read a second time with all from the
-// substitution's start to the count's ) taken for $(:), <(:) or >(:), and is ErrUnparsed where that
-// reading fails or gives a command, but the :, that the first does not.
+// count closes it before that ) the line is ErrUnparsed. Where a count closes it later, the line is read
+// again for each such end, with all from the substitution's start to that ) taken for $(:), <(:) or
+// >(:), and is ErrUnparsed where one of those readings fails or gives a command, but the :, that the
+// first does not.
 // The count goes from the substitution's start towards the end of the text and takes the lines of
 // here-documents as shell text. It passes over '…', $'…', "…", a backquote pair, a byte after a
 // backslash, and a comment, which for a substitution in "…" or a <( or >( it does both ways, passing
@@ -321,7 +323,7 @@ func (r *reader) read(s script, depth int) error {
 
 // parse is the syntax of s, for walk, which has parsed and in from its caller. It is ErrUnparsed where the
 // parser may read otherwise than Bash does. docs is how many here-documents it holds.
-func (s script) parse(parsed string, in byte) (*syntax.File, int, *overrun, error) {
+func (s script) parse(parsed string, in byte) (*syntax.File, int, []overrun, error) {
 	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash), syntax.KeepComments(true)).Parse(strings.NewReader(parsed), "")
 	if err != nil {
 		if in != 0 {
@@ -381,8 +383,10 @@ func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 		}
 		return err == nil
 	})
-	if err == nil && later != nil {
-		return r.again(s, parsed, in, depth, *later, from)
+	for _, l := range later {
+		if err == nil && !s.readAgain[span{l.open, l.at}] {
+			err = r.again(s, parsed, in, depth, l, later, from)
+		}
 	}
 	return err
 }

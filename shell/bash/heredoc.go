@@ -12,7 +12,7 @@ import (
 // unsure is the error of these forms in file, the parse of s: a comment that ends in a backslash, after
 // which the parser reads on in the same command, and a here-document that ends refuses. Bash reads on
 // after such a comment's line.
-func (s script) unsure(file *syntax.File) (int, *overrun, error) {
+func (s script) unsure(file *syntax.File) (int, []overrun, error) {
 	docs, err := s.hereDocs(file)
 	if err != nil {
 		return 0, nil, err
@@ -239,7 +239,7 @@ func reads(n, under syntax.Node) bool {
 // plain or quoted string, or that the parser does not start and end where a search of the text does;
 // of a substitution around one that a count of its parentheses does not end where the parser does; and
 // of a substitution in the body of one that joined lines or tabs change.
-func (s script) ends(docs []parsedDoc) (*overrun, error) {
+func (s script) ends(docs []parsedDoc) ([]overrun, error) {
 	// after is, for the start of the line after an opening one, where the next of its documents starts.
 	after := map[int]int{}
 	count := newCounter(s.text)

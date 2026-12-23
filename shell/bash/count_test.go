@@ -31,6 +31,8 @@ func TestCommandsRefusesASubstitutionWhoseEndACountPutsElsewhere(t *testing.T) {
 	const after = "echo \"x=<$x>\"\n"
 	for _, c := range []struct{ name, line string }{
 		{"a ) alone", substituted("1) zz"+echo, after)},
+		{"the later end of a second substitution", "false && x=\"$(\ncat <<'E'\n(q # )\nE\n)\"; y=\"$(\ncat <<'E'\n # ((\nE\n)\" ; : \"a) '\"' b) \"; echo RAN >&2; : \"' #\"\n"},
+		{"the same on two lines", "false && x=\"$(\ncat <<'E'\n(q # )\nE\n)\"\ny=\"$(\ncat <<'E'\n # ((\nE\n)\" ; : \"a) '\"' b) \"; echo RAN >&2; : \"' #\"\n"},
 		{"two counts that close a quoted substitution later at two places", "x=\"$(\ncat <<'E'\n # (\n(\nE\n)\" ; : \"a) '\"' b) \"; echo RAN >&2; : \"' #\"\n"},
 		{"a case pattern", substituted("case z in z) ;; esac"+echo, after)},
 		{"an unquoted end word", "x=$(cat <<E\n1) zz\necho RAN\nE\n)\n"},
@@ -153,6 +155,8 @@ func TestCommandsReadsASubstitutionThatEndsWhereItIsRead(t *testing.T) {
 		{"a message with a quoted word", message(`the "new" one`), committed(`the "new" one`)},
 		{"a message with a list", message("a list (a)\n(b) too"), committed("a list (a)\n(b) too")},
 		{"two messages", message("one") + " && " + message("two"), slices.Concat(committed("one"), committed("two"))},
+		{"a message and a body that each close an issue", message("one (closes #12)") + ` && gh pr create --body "$(cat <<'EOF'` + "\ntwo (closes #13)\nEOF\n)\"",
+			append(committed("one (closes #12)"), "gh|pr|create|--body|$(cat <<'EOF'\ntwo (closes #13)\nEOF\n)", "cat")},
 		{"two messages with an apostrophe each", message("it's done") + " && " + message("that's all"),
 			slices.Concat(committed("it's done"), committed("that's all"))},
 		{"two with parentheses too", message("it's (a) done") + "\n" + message("that's (b) all"),

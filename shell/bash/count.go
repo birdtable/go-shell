@@ -38,8 +38,8 @@ type counter struct {
 	left int
 	// done holds the substitutions counted, by where they open.
 	done map[int]bool
-	// later is the first substitution that the count closes after the parser does, or nil.
-	later *overrun
+	// later holds each end of a substitution that a count finds after the parser's.
+	later []overrun
 }
 
 // passAFile ends the refusals of a here-document in a substitution with what to write instead.
@@ -92,7 +92,7 @@ func (c *counter) comments(s substitution) error {
 }
 
 // check is the error of s, which holds a here-document whose lines start at from: s is closed before
-// them, or the count closes it before the parser does, or does not read it. One that it closes later is kept
+// them, or the count closes it before the parser does, or does not read it. Each later end it finds is kept
 // for reader.again.
 func (c *counter) check(s substitution, from int) error {
 	if s.shut < from {
@@ -123,16 +123,9 @@ func (c *counter) check(s substitution, from int) error {
 		if !ok || (at >= 0 && at < s.shut) {
 			return fmt.Errorf("%w: a substitution with a here-document may not end where it is read to"+passAFile, ErrUnparsed)
 		}
-		if at <= s.shut {
-			continue
-		}
-		// reader.again reads from one end only.
-		if end >= 0 && at != end {
-			return fmt.Errorf("%w: a substitution with a here-document may not end where it is read to"+passAFile, ErrUnparsed)
-		}
-		end = at
-		if c.later == nil || s.open < c.later.open {
-			c.later = &overrun{s, at}
+		if at > s.shut && at != end {
+			end = at
+			c.later = append(c.later, overrun{s, at})
 		}
 	}
 	return nil
@@ -140,8 +133,9 @@ func (c *counter) check(s substitution, from int) error {
 
 // again is the error of the reading of s with l, from its opening to where the count closes it,
 // replaced by a substitution that runs ":". That reading must give no other command than those of
-// s, which start at from in r.out, save the ":".
-func (r *reader) again(s script, parsed string, in byte, depth int, l overrun, from int) error {
+// s, which start at from in r.out, save the ":". all are the later ends found in s: that reading passes over
+// those of a substitution that opens before l, which the caller reads again itself.
+func (r *reader) again(s script, parsed string, in byte, depth int, l overrun, all []overrun, from int) error {
 	refused := fmt.Errorf("%w: a substitution with a here-document may not end where it is read to"+passAFile, ErrUnparsed)
 	if r.reread++; r.reread > rereads || slices.ContainsFunc(s.expanded, func(e span) bool { return e.end > l.open }) {
 		return refused
@@ -151,6 +145,16 @@ func (r *reader) again(s script, parsed string, in byte, depth int, l overrun, f
 	second.out = nil
 	shorter := s
 	shorter.text = cut(s.text)
+	shorter.readAgain = map[span]bool{}
+	for _, p := range all {
+		switch {
+		case p.open >= l.open:
+		case p.at <= l.open:
+			shorter.readAgain[span{p.open, p.at}] = true
+		case p.at >= l.at:
+			shorter.readAgain[span{p.open, p.at - (l.at - l.open - 1)}] = true
+		}
+	}
 	if err := second.walk(shorter, cut(parsed), in, depth); err != nil {
 		return err
 	}
