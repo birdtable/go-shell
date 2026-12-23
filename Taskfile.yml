@@ -7,7 +7,7 @@ version: "3"
 # pinned tool fits too. A member waits only for one it needs; none of these needs
 # another, so none waits. The commit and release tiers' budget step is tools/gate's budget, which has
 # hatch budget hold the tier's elapsed seconds to its budget in budgets.yaml. The push tier tests
-# nothing and no step judges its time: it is hatch leak, what a push would publish, and hatch fmt,
+# nothing and no step judges its time: it is hatch leak, what a push would publish, and gofmt -l,
 # and CI runs the tests and the release tier's checks on every pull request (.github/workflows/test.yml).
 # hatch is pinned in tools/hatch.mod and called through go tool, as
 # test calls hatch tests.
@@ -267,16 +267,17 @@ tasks:
     deps: [fmt, vet, lint, workflows, secrets-staged, taskfile]
 
   # The push tier guards what leaves and tests nothing: hatch leak, which runs the hooks diff,
-  # public-text, the private names (the list GRAGAS_NAMES_FILE names) and the secrets scan, then hatch
-  # fmt. It builds, vets, tests and lints nothing: those are CI's. hooks/pre-push runs the same two
-  # steps with the hatch that tools/hatch.mod pins, not through this task, which is for a run by hand.
+  # public-text, the private names (the list GRAGAS_NAMES_FILE names) and the secrets scan, then
+  # gofmt -l, which names each file gofmt would change. The list is assigned first, so gofmt's own exit
+  # 2, on a file it cannot parse, is red too. It builds, vets, tests and lints nothing: those are CI's.
+  # hooks/pre-push runs the hatch that tools/hatch.mod pins, not this task, which is for a run by hand.
   # budgets.yaml's pre-push-budget is what a push is meant to take; nothing judges it.
   pre-push:
     desc: what a push checks, what would leave and gofmt, not whether it works; CI runs the tests and checks
     cmds:
       - cmd: '{{.TOOL}}/hatch.mod hatch leak --names-list-env GRAGAS_NAMES_FILE'
         timeout: 2m
-      - cmd: '{{.TOOL}}/hatch.mod hatch fmt'
+      - cmd: l=$(gofmt -l .) && { [ -z "$l" ] || { echo "gofmt would change:"; echo "$l"; exit 1; }; }
         timeout: 1m
 
   # ci is what CI's checks job runs on Linux for every pull request, and daily on Windows, in place of
