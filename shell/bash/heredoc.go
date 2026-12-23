@@ -28,8 +28,8 @@ type parsedDoc struct {
 	inside, backquoted bool
 	// around are the substitutions it is in.
 	around []substitution
-	// closers are the bytes that close the ${…} and $[…] it is in.
-	closers string
+	// expanded is set for one in a ${…}, brackets for one in a $[…].
+	expanded, brackets bool
 	// nested is set for one in a substitution in the body of another here-document.
 	nested bool
 }
@@ -75,10 +75,10 @@ func inSubstitutions(r *syntax.Redirect, around []syntax.Node) parsedDoc {
 		case *syntax.DblQuoted:
 			quoted = true
 		case *syntax.ParamExp:
-			d.closers += "}"
+			d.expanded = true
 		case *syntax.ArithmExp:
 			if a.Bracket {
-				d.closers += "]"
+				d.brackets = true
 			}
 		case *syntax.Redirect:
 			if i+1 < len(around) && a.Hdoc != nil && around[i+1] == syntax.Node(a.Hdoc) {
@@ -86,11 +86,11 @@ func inSubstitutions(r *syntax.Redirect, around []syntax.Node) parsedDoc {
 			}
 		case *syntax.CmdSubst:
 			d.inside, d.backquoted = true, d.backquoted || a.Backquotes
-			d.around = append(d.around, substitution{int(a.Left.Offset()) + len("$("), int(a.Right.Offset()), quoted})
+			d.around = append(d.around, substitution{int(a.Left.Offset()) + len("$("), int(a.Right.Offset()), quoted, false})
 			quoted = false
 		case *syntax.ProcSubst:
 			d.inside = true
-			d.around = append(d.around, substitution{int(a.OpPos.Offset()) + len("<("), int(a.Rparen.Offset()), quoted})
+			d.around = append(d.around, substitution{int(a.OpPos.Offset()) + len("<("), int(a.Rparen.Offset()), quoted, true})
 			quoted = false
 		}
 	}

@@ -65,6 +65,10 @@ func TestCommandsRefusesASubstitutionWhoseEndACountPutsElsewhere(t *testing.T) {
 		{"a ] in a document in $[", ": $[1+$(: <<'E'\n]\necho RAN\nE\necho 1)]\n"},
 		{"a comment's sign after the opening in a body", ": <<F\n$(# ) $(echo RAN >&2)\n: <<'E'\nx\nE\n)\nF\n"},
 		{"a [ in $[ in quotes", "x=$(: <<'E'\n\"$[ [ ] \" '\"] \" ) #'\necho RAN\nE\n)\n"},
+		{"a comment's sign after the opening, then a substitution", "x=$(# ) $(echo RAN >&2)\n: <<'E'\nx\nE\n)\n"},
+		{"a $' in a document in a quoted expansion", ": \"${y:-$(: <<'E'\n$')(\\\n #$(echo RAN >&2)$'\nE\n)}\"\n"},
+		{"a comment in a document in a process substitution", ": <(\n: <<'E'\n #)$(echo RAN >&2)\nE\n)\n"},
+		{"a $ cut by a joined line in a document", "x=$(: <<'E'\n$\\\n'a\\' ( ' ) #'\necho RAN\n)\nE\n)\n"},
 		{"a quote, then a quoted )", message("it's done") + " && echo 'a)'"},
 		{"more further readings than are made", strings.Repeat(message("it's")+" && ", 39) + message("it's")},
 	} {
@@ -94,6 +98,8 @@ func TestCommandsReadsASubstitutionThatEndsWhereItIsRead(t *testing.T) {
 		want       []string
 	}{
 		{"a ) in a later expansion", substituted("( zz", ": ${y%)}"+echo+"\n"), []string{"cat", ":|${y%)}", "echo|RAN"}},
+		{"a quote in an inner comment", "x=$(: $(: # '\n)\n: <<E\n') )\necho RAN\nE\n)\n", []string{":|$(: # '\n)", ":", ":"}},
+		{"a ( in an expansion in the lines", "x=$(: <<'E'\n${y%(}\n)\necho RAN\nE\n)\n", []string{":"}},
 		{"balanced parentheses", substituted("(b) zz"+echo, after), plain},
 		{"a ) in single quotes", substituted("zz ')' zz"+echo, after), plain},
 		{"a ) in double quotes", substituted(`zz ")" zz`+echo, after), plain},
