@@ -229,3 +229,55 @@ func TestCommandsRefusesACommandInSingleQuotesInAQuotedExpansion(t *testing.T) {
 		}
 	}
 }
+
+// Ordinary texts that are refused, each beside the same text without what refuses it.
+func TestCommandsRefusesSomeOrdinaryTexts(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, refused, read string }{
+		{
+			"a shell line with a # that a backslash ends",
+			"git commit -m \"$(cat <<'EOF'\nRun it:\n\n    make build # all \\\n      -v\nEOF\n)\"\n",
+			"git commit -m \"$(cat <<'EOF'\nRun it:\n\n      -v\nEOF\n)\"\n",
+		},
+		{
+			"the same in the body of a pull request",
+			"gh pr create --title t --body \"$(cat <<'EOF'\n## Summary\n\n```sh\nmake all # everything \\\n  -v\n```\nEOF\n)\"\n",
+			"gh pr create --title t --body \"$(cat <<'EOF'\n## Summary\n\n```sh\n  -v\n```\nEOF\n)\"\n",
+		},
+		{
+			"a list numbered with )",
+			"git commit -m \"$(cat <<'EOF'\nfix:\n\n1) first\nEOF\n)\"\n",
+			"git commit -m \"$(cat <<'EOF'\nfix:\n\n1. first\nEOF\n)\"\n",
+		},
+		{
+			"a smiley",
+			"git commit -m \"$(cat <<'EOF'\nfix\n\ndone :)\nEOF\n)\"\n",
+			"git commit -m \"$(cat <<'EOF'\nfix\n\ndone\nEOF\n)\"\n",
+		},
+		{
+			"the same in a variable",
+			"BODY=$(cat <<'EOF'\na) one\nEOF\n)\n",
+			"BODY=$(cat <<'EOF'\none\nEOF\n)\n",
+		},
+		{
+			"a quoted default that shows a command",
+			": \"${MSG:-'run `make` first'}\"\n",
+			": \"${MSG:-'run make first'}\"\n",
+		},
+		{
+			"a trim of a quoted ${",
+			": \"${v#'${'}\"\n",
+			": \"${v#'{'}\"\n",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got, err := bash.Commands(c.refused, bash.Limits{}); !errors.Is(err, bash.ErrUnparsed) {
+				t.Errorf("%q: %v, %v, want ErrUnparsed", c.refused, got, err)
+			}
+			if _, err := bash.Commands(c.read, bash.Limits{}); err != nil {
+				t.Errorf("%q: %v", c.read, err)
+			}
+		})
+	}
+}

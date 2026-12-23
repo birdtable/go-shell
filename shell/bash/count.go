@@ -42,6 +42,9 @@ type counter struct {
 	later *overrun
 }
 
+// passAFile ends the refusals of a here-document in a substitution with what to write instead.
+const passAFile = "; write the text to a file and pass the file, as git commit -F does"
+
 func newCounter(text string) *counter {
 	return &counter{text: text, left: counts * len(text), done: map[int]bool{}}
 }
@@ -51,10 +54,10 @@ func newCounter(text string) *counter {
 func (c *counter) document(doc parsedDoc, from int, body string, expands bool) error {
 	// Bash reads a substitution in a body without knowing $'…'.
 	if doc.nested && strings.Contains(body, "$'") {
-		return fmt.Errorf("%w: a here-document in a substitution in a body has a $'", ErrUnparsed)
+		return fmt.Errorf("%w: a here-document in a substitution in a body has a $'"+passAFile, ErrUnparsed)
 	}
 	if len(doc.around) > 0 && doc.elsewhere {
-		return fmt.Errorf("%w: a here-document is in a substitution where none is read", ErrUnparsed)
+		return fmt.Errorf("%w: a here-document is in a substitution where none is read"+passAFile, ErrUnparsed)
 	}
 	for _, s := range doc.around {
 		if err := c.check(s, from); err != nil {
@@ -75,14 +78,14 @@ func (c *counter) comments(s substitution) error {
 		rest = rest[len("\\\n"):]
 	}
 	if strings.HasPrefix(rest, "#") {
-		return fmt.Errorf("%w: a substitution with a here-document opens with a #", ErrUnparsed)
+		return fmt.Errorf("%w: a substitution with a here-document opens with a #"+passAFile, ErrUnparsed)
 	}
 	if !s.quoted {
 		return nil
 	}
 	for line := range strings.SplitSeq(c.text[s.open:s.shut], "\n") {
 		if strings.Contains(line, "#") && joinsNext(line) {
-			return fmt.Errorf("%w: a quoted substitution with a here-document has a line with a # that a backslash ends", ErrUnparsed)
+			return fmt.Errorf("%w: a quoted substitution with a here-document has a line with a # that a backslash ends"+passAFile, ErrUnparsed)
 		}
 	}
 	return nil
@@ -93,7 +96,7 @@ func (c *counter) comments(s substitution) error {
 // for reader.again.
 func (c *counter) check(s substitution, from int) error {
 	if s.shut < from {
-		return fmt.Errorf("%w: a substitution is closed before the lines of its here-document", ErrUnparsed)
+		return fmt.Errorf("%w: a substitution is closed before the lines of its here-document"+passAFile, ErrUnparsed)
 	}
 	if c.done[s.open] {
 		return nil
@@ -114,10 +117,10 @@ func (c *counter) check(s substitution, from int) error {
 			read = at - s.open
 		}
 		if c.left -= read; c.left < 0 {
-			return fmt.Errorf("%w: its substitutions with here-documents take too long to check", ErrUnparsed)
+			return fmt.Errorf("%w: its substitutions with here-documents take too long to check"+passAFile, ErrUnparsed)
 		}
 		if !ok || (at >= 0 && at < s.shut) {
-			return fmt.Errorf("%w: a substitution with a here-document may not end where it is read to", ErrUnparsed)
+			return fmt.Errorf("%w: a substitution with a here-document may not end where it is read to"+passAFile, ErrUnparsed)
 		}
 		if at > s.shut && (c.later == nil || s.open < c.later.open) {
 			c.later = &overrun{s, at}
@@ -130,7 +133,7 @@ func (c *counter) check(s substitution, from int) error {
 // replaced by a substitution that runs ":". That reading must give no other command than those of
 // s, which start at from in r.out, save the ":".
 func (r *reader) again(s script, parsed string, in byte, depth int, l overrun, from int) error {
-	refused := fmt.Errorf("%w: a substitution with a here-document may not end where it is read to", ErrUnparsed)
+	refused := fmt.Errorf("%w: a substitution with a here-document may not end where it is read to"+passAFile, ErrUnparsed)
 	if r.reread++; r.reread > rereads || slices.ContainsFunc(s.expanded, func(e span) bool { return e.end > l.open }) {
 		return refused
 	}
@@ -291,7 +294,7 @@ func joinedOrTabbed(text string, body *syntax.Word, tabs bool) error {
 		}
 		in := text[n.Pos().Offset():n.End().Offset()]
 		if strings.Contains(in, "\\\n") || (tabs && strings.Contains(in, "\n\t")) {
-			err = fmt.Errorf("%w: a substitution in a here-document holds a joined line or a leading tab", ErrUnparsed)
+			err = fmt.Errorf("%w: a substitution in a here-document holds a joined line or a leading tab"+passAFile, ErrUnparsed)
 		}
 		return err == nil
 	})
