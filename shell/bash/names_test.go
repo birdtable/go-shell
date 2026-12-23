@@ -63,7 +63,7 @@ func TestCommandsKnowsAWrapperByItsProgramName(t *testing.T) {
 // What it costs when this fails: a shell is read as a plain command.
 func TestCommandsKnowsAShellByItsProgramName(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"sh", "bash", "zsh", "dash", "ksh", "rbash", "ash", "mksh"} {
+	for _, name := range []string{"sh", "bash", "zsh", "dash", "ksh", "ksh93", "rbash", "ash", "mksh"} {
 		for _, w := range ways(name) {
 			reads(t, w[0]+" -c 'git push'", push)
 		}

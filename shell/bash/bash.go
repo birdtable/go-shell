@@ -137,7 +137,7 @@ type reader struct {
 // function's call is on the call alone, not on the commands of the function's body
 // (f() { git push; }; GIT_DIR=x f), so a guard reads the Prefixes of every command of the line.
 //
-// The script of sh, bash, zsh, dash, ksh, rbash, ash or mksh
+// The script of sh, bash, zsh, dash, ksh, ksh93, rbash, ash or mksh
 // (or busybox sh) with -c, the words of eval, and the action of trap, are read as Bash in turn, and
 // their commands take the place of that command. Where a word that names what reads the script is not
 // literal, the shell's or eval's or trap's, or busybox's or its applet's, as in $x/bash -c ls, the
@@ -170,7 +170,12 @@ type reader struct {
 // A script's carriage return counts where the line writes it as an escape too, as in bash -c $'a\r' or
 // env -S's \r, at every depth. Scripts read both ways inside one another can double the work at each
 // depth, and Limits holds it: the line is ErrUnparsed. A carriage return that only a program would make,
-// as printf's \r does, is not read, nor is $'\cM'.
+// as printf's \r does, is not read.
+//
+// $'…' is decoded as Bash decodes it, \cX among its escapes, and an escape that gives a NUL ends it.
+// A line is ErrUnparsed where Bash's releases or the locale differ: \u or \U with a digit, \c?, \c\\,
+// \c at the end, and \c before a byte 0x01 or one of 0x80 or above. $"…" is read as "…", as Bash
+// reads it with no translation.
 //
 // A line it cannot read is ErrUnparsed, and no command is returned with it.
 func Commands(line string, l Limits) ([]Command, error) {
@@ -423,7 +428,7 @@ func joined(words []word) script {
 // shellArgs are the arguments of the shell words runs, if it runs one.
 func shellArgs(words []word) ([]word, bool) {
 	switch knownAs(words[0].text) {
-	case "sh", "bash", "zsh", "dash", "ksh", "rbash", "ash", "mksh":
+	case "sh", "bash", "zsh", "dash", "ksh", "ksh93", "rbash", "ash", "mksh":
 		return words[1:], true
 	case "busybox":
 		if len(words) > 1 {
