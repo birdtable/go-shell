@@ -77,6 +77,8 @@ func TestCommandsRefusesASubstitutionWhoseEndACountPutsElsewhere(t *testing.T) {
 		{"a substitution in $[…]", ": $[1+$(: <<'E' # ]\necho RAN\nE\necho 1)]\n"},
 		{"a substitution in a quoted $[…]", ": \"$[1+$(: <<'E' # ]\necho RAN\nE\necho 1)]\"\n"},
 		{"a joined line with a # in a quoted substitution", "x=\"$(\n: <<'E'\n#'\\\n)' $(echo RAN >&2)\nE\n)\"\n"},
+		{"a comment in a document in a quoted substitution", "x=\"$(\n: <<'E'\n #'a\n\n)'$(echo RAN >&2)\\\nE\n)\"\n"},
+		{"a bracket in such a comment", "x=\"$(\n: <<'E'\n #${(]}\n)$(echo RAN >&2)\nE\n)\"\n"},
 		{"a quote, then a quoted )", message("it's done") + " && echo 'a)'"},
 		{"more further readings than are made", strings.Repeat(message("it's")+" && ", 39) + message("it's")},
 	} {
@@ -216,6 +218,9 @@ func TestCommandsRefusesACommandInSingleQuotesInAQuotedExpansion(t *testing.T) {
 		{"the same in the length", "x=abc; : ${x:0:'$(echo RAN >&2)'}\n"},
 		{"a command behind an escape in $'…' in a quoted default", ": \"${y:-$'\\x24(echo RAN >&2)'}\"\n"},
 		{"the same in arithmetic", ": $(( ${y-'$(echo RAN >&2)'} ))\n"},
+		{"a command in quotes right in $((…))", ": $(( '$(echo RAN >&2)' ))\n"},
+		{"the same in backquotes", ": $(( '`echo RAN >&2`' ))\n"},
+		{"the same in $[…]", ": $['$(echo RAN >&2)']\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -229,6 +234,57 @@ func TestCommandsRefusesACommandInSingleQuotesInAQuotedExpansion(t *testing.T) {
 		got, err := bash.Commands(line, bash.Limits{})
 		if err != nil || len(got) != 1 || !slices.Equal(got[0].Words, []string{":", word}) || got[0].Literal {
 			t.Errorf("%q: %v, %v, want the word, not as fixed text", line, got, err)
+		}
+	}
+}
+
+func TestCommandsRefusesASubscriptWithAQuotedDollarOrBackquote(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, line string }{
+		{"a command in quotes in the subscript of an element", "a=(['$(echo RAN >&2)']=1)\n"},
+		{"the same in backquotes", "a=(['`echo RAN >&2`']=1)\n"},
+		{"the same with the $ escaped in \"…\"", "a=([\"\\$(echo RAN >&2)\"]=1)\n"},
+		{"the same with no quotes", "a=([\\$\\(echo\\ RAN\\ \\>\\&2\\)]=1)\n"},
+		{"the same behind an escape in $'…'", "a=([$'\\x24(echo RAN >&2)']=1)\n"},
+		{"the $ cut from the ( by the quotes", "a=(['$''(echo RAN >&2)']=1)\n"},
+		{"after an operator", "declare -a a+=([x-'$(echo RAN >&2)']=1)\n"},
+		{"an escaped $ in a subscript in arithmetic", ": $(( a[\"\\$(echo RAN >&2)\"] ))\n"},
+		{"the same in the offset of a part", "x=1; : ${x:a[\"\\$(echo RAN >&2)\"]}\n"},
+		{"the same in the subscript of an assignment", "a[\"\\$(echo RAN >&2)\"]=1\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			refused(t, c.line)
+		})
+	}
+	for _, line := range []string{"a=([$i]=1 [${j}]=2 [$$]=3 [$(echo 4)]=4 ['k']=5)\n", ": ${m[$k]} ${m[\"$k\"]} $((m[$k] + 1))\n"} {
+		if _, err := bash.Commands(line, bash.Limits{}); err != nil {
+			t.Errorf("%q: %v", line, err)
+		}
+	}
+}
+
+func TestCommandsRefusesACommentRightAfterAQuotedPartOrASubstitution(t *testing.T) {
+	t.Parallel()
+	const hidden = "#$(echo RAN >&2)\n)\n"
+	for _, c := range []struct{ name, line string }{
+		{"after '…'", "x=$(''" + hidden},
+		{"after \"…\"", "x=$(\"a\"" + hidden},
+		{"after backquotes", "x=$(``" + hidden},
+		{"after $()", "x=$($()" + hidden},
+		{"after ${…}", "x=$(${x}" + hidden},
+		{"after $((…))", "x=$($((1))" + hidden},
+		{"after a joined line", "x=$(''\\\n" + hidden},
+		{"in a subshell", "(''" + hidden},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			refused(t, c.line)
+		})
+	}
+	for _, line := range []string{"x=$('' # note\n)\n", "x=$(: ;# note\n)\n", "(:)# note\n", "x=$(\n# note\n)\n"} {
+		if _, err := bash.Commands(line, bash.Limits{}); err != nil {
+			t.Errorf("%q: %v", line, err)
 		}
 	}
 }
@@ -251,6 +307,11 @@ func TestCommandsRefusesSomeOrdinaryTexts(t *testing.T) {
 			"a list numbered with )",
 			"git commit -m \"$(cat <<'EOF'\nfix:\n\n1) first\nEOF\n)\"\n",
 			"git commit -m \"$(cat <<'EOF'\nfix:\n\n1. first\nEOF\n)\"\n",
+		},
+		{
+			"a ( after a # that is closed on the next line",
+			"git commit -m \"$(cat <<'EOF'\ncloses #12 (the\nslow one)\nEOF\n)\"\n",
+			"git commit -m \"$(cat <<'EOF'\ncloses 12 (the\nslow one)\nEOF\n)\"\n",
 		},
 		{
 			"a smiley",

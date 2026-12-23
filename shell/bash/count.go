@@ -105,10 +105,10 @@ func (c *counter) check(s substitution, from int) error {
 	if err := c.comments(s); err != nil {
 		return err
 	}
-	// The count of a <( or >( is made with its comments and without them.
+	// The count of a <( or >(, and of one in "…", is made with its comments and without them.
 	readings := []bool{s.quoted}
-	if s.process && !s.quoted {
-		readings = append(readings, true)
+	if s.process || s.quoted {
+		readings = []bool{false, true}
 	}
 	for _, deaf := range readings {
 		at, ok := closing(c.text, s.open, deaf)

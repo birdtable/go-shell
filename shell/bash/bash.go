@@ -201,7 +201,8 @@ type reader struct {
 // and is ErrUnparsed where that reading fails or gives a command, but the :, that the first does not.
 // The count goes from the substitution's start towards the end of the text and takes the lines of
 // here-documents as shell text. It passes over '…', $'…', "…", a backquote pair, a byte after a
-// backslash, and, where the substitution is not in "…", a comment: here a # after a blank or a
+// backslash, and a comment, which for a substitution in "…" or a <( or >( it does both ways, passing
+// over it and not, and for any other passes over: here a # after a blank or a
 // newline, with each backslash and newline taken out, up to the end of the first line that does not
 // end in a backslash. A "…" that holds a $(, ${ or $[ with a quote, a backslash or a comment in it, or
 // one not closed before the string's end, is not counted over, and the line is ErrUnparsed, as is one
@@ -210,7 +211,7 @@ type reader struct {
 // A substitution with a here-document that starts with a # is ErrUnparsed, whatever the count finds, and
 // so is one in "…" with a line that has a # and ends in a backslash.
 //
-// A <( or >( is counted both with its comments and without them. A here-document in a substitution is
+// A here-document in a substitution is
 // read only where all around it is of these: a command's word, bare or in "…", an assignment's value, a
 // redirection's target or unquoted body, another $(…), <(…) or >(…), $((…)), the elements of a=(…),
 // [[…]], a case word or pattern, and the commands that hold commands. Anywhere else, as in ${…},
@@ -218,9 +219,11 @@ type reader struct {
 // a here-document of a substitution in the body of another.
 //
 // A '…' with a $(, ${, $[ or backquote, or a $'…' with an escape that may stand for one, is ErrUnparsed
-// where it is in a ${…} that is in "…", in the body of an unquoted here-document or in $((…)) or $[…], and
-// where it is in the offset or length of a ${…}. No shell's own rules but
-// Bash's are promised for a script that is read as Bash.
+// where it is in $((…)) or $[…], in a ${…} that is in "…" or in the body of an unquoted here-document, or in
+// the offset or length of a ${…}. So is a subscript, of an element of a=(…), of an assignment or of a
+// parameter, that holds a $ or a backquote as quoted or escaped text, or a $'…' with an escape, and a # that
+// stands right after a quoted part, a substitution or an expansion and that the parser takes to start a
+// comment. No shell's own rules but Bash's are promised for a script that is read as Bash.
 //
 // In the body of a here-document with an unquoted end word, a $(, backquote or ${ that holds a
 // backslash before a line end or, under <<-, a line that starts with a tab, is ErrUnparsed.

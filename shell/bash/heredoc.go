@@ -41,21 +41,39 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, error) {
 	var err error
 	// around are the nodes that hold the one visited, and it.
 	var around []syntax.Node
+	// ends are where the parts of words end, and hashes where comments start.
+	ends, hashes := map[uint]bool{}, []uint{}
 	syntax.Walk(file, func(n syntax.Node) bool {
 		if n == nil {
 			around = around[:len(around)-1]
 			return true
 		}
 		around = append(around, n)
+		if _, part := n.(syntax.WordPart); part {
+			ends[n.End().Offset()] = true
+		}
 		switch n := n.(type) {
 		case *syntax.Comment:
+			hashes = append(hashes, n.Hash.Offset())
 			line, _, _ := strings.Cut(s.text[n.Hash.Offset():], "\n")
 			if strings.HasSuffix(strings.TrimRight(line, "\r"), `\`) {
 				err = fmt.Errorf("%w: a comment ends in a backslash", ErrUnparsed)
 			}
 		case *syntax.SglQuoted:
 			if runsInQuotes(n, around) {
-				err = fmt.Errorf("%w: a '…' with a $(, ${, $[ or backquote in a quoted ${…}, or a $'…' with an escape that may stand for one; write the default without the single quotes, or set it in a line before", ErrUnparsed)
+				err = fmt.Errorf("%w: a '…' with a $(, ${, $[ or backquote in a quoted ${…} or in arithmetic, or a $'…' with an escape that may stand for one; write it without the single quotes, or set it in a line before", ErrUnparsed)
+			}
+		case *syntax.ArrayElem:
+			if n.Index != nil && quotesExpansion(n.Index) {
+				err = errSubscript
+			}
+		case *syntax.ParamExp:
+			if n.Index != nil && quotesExpansion(n.Index) {
+				err = errSubscript
+			}
+		case *syntax.Assign:
+			if n.Index != nil && quotesExpansion(n.Index) {
+				err = errSubscript
 			}
 		case *syntax.Redirect:
 			if n.Op == syntax.Hdoc || n.Op == syntax.DashHdoc {
@@ -64,9 +82,48 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, error) {
 		}
 		return true
 	})
+	for _, at := range hashes {
+		// Bash takes a # that follows a word with no blank as more of the word.
+		if ends[uint(len(joinedBefore(s.text, int(at))))] {
+			err = fmt.Errorf("%w: a # right after a quoted part or a substitution is read as a comment; write a blank before the #, or quote it", ErrUnparsed)
+		}
+	}
 	// Bash reads them in the order of their words, which the walk does not keep.
 	slices.SortFunc(docs, func(a, b parsedDoc) int { return cmp.Compare(a.r.Word.End().Offset(), b.r.Word.End().Offset()) })
 	return docs, err
+}
+
+// joinedBefore is text up to at, without the backslashes and newlines that stand right before it.
+func joinedBefore(text string, at int) string {
+	before := text[:at]
+	for strings.HasSuffix(before, "\\\n") {
+		before = before[:len(before)-len("\\\n")]
+	}
+	return before
+}
+
+var errSubscript = fmt.Errorf("%w: a subscript has a quoted or escaped $ or backquote; set it in a variable in a line before", ErrUnparsed)
+
+// quotesExpansion says whether the subscript x holds a $ or a backquote as text, quoted or escaped, or a
+// $'…' with an escape: Bash may take the quoting off and then run what the subscript holds.
+func quotesExpansion(x syntax.ArithmExpr) bool {
+	found := false
+	// name is the name of the parameter last met, which is $ in $$.
+	var name *syntax.Lit
+	syntax.Walk(x, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.CmdSubst, *syntax.ProcSubst:
+			return false
+		case *syntax.ParamExp:
+			name = n.Param
+		case *syntax.Lit:
+			found = found || n != name && strings.ContainsAny(n.Value, "$`")
+		case *syntax.SglQuoted:
+			found = found || strings.ContainsAny(n.Value, "$`") || n.Dollar && strings.Contains(n.Value, `\`)
+		}
+		return !found
+	})
+	return found
 }
 
 // runsInQuotes says whether q, the last of around, may be no quoting to Bash, so that it runs what q
@@ -80,8 +137,11 @@ func runsInQuotes(q *syntax.SglQuoted, around []syntax.Node) bool {
 	quoted, runs := false, false
 	for i, a := range around[:len(around)-1] {
 		switch a := a.(type) {
-		case *syntax.DblQuoted, *syntax.ArithmExp:
+		case *syntax.DblQuoted:
 			quoted = true
+		case *syntax.ArithmExp:
+			// Bash runs what a '…' holds here, with no ${…} around it.
+			quoted, runs = true, true
 		case *syntax.Redirect:
 			quoted = quoted || a.Hdoc != nil && around[i+1] == syntax.Node(a.Hdoc)
 		case *syntax.ParamExp:
@@ -144,7 +204,7 @@ func reads(n, under syntax.Node) bool {
 		*syntax.FuncDecl, *syntax.CaseClause, *syntax.CaseItem, *syntax.TestClause, *syntax.BinaryTest,
 		*syntax.UnaryTest, *syntax.ParenTest, *syntax.ArrayExpr, *syntax.Redirect, *syntax.Word,
 		*syntax.DblQuoted, *syntax.CmdSubst, *syntax.ProcSubst, *syntax.BinaryArithm,
-		*syntax.UnaryArithm, *syntax.ParenArithm:
+		*syntax.UnaryArithm, *syntax.ParenArithm, *syntax.TimeClause, *syntax.WordIter:
 		return true
 	case *syntax.ArithmExp:
 		return !n.Bracket
