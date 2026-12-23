@@ -48,9 +48,7 @@ func ProgramDialect(s System, program string) (Dialect, error) {
 		// say: the MSYS line is harmless where nothing is rewritten.
 		posixShell = MSYS
 	}
-	name := strings.TrimRight(program[strings.LastIndexAny(program, `/\:`)+1:], ". ")
-	// ToLower leaves ſ.
-	name = strings.TrimSuffix(strings.ReplaceAll(strings.ToLower(name), "ſ", "s"), ".exe")
+	name := programName(program)
 	switch name {
 	case "bash", "rbash", "sh", "zsh", "dash", "ash", "ksh", "ksh93", "mksh":
 		return posixShell, nil
@@ -75,4 +73,11 @@ func ProgramDialect(s System, program string) (Dialect, error) {
 		return 0, nil
 	}
 	return 0, fmt.Errorf("%w for %q", ErrNoDialect, program)
+}
+
+// programName is the name ProgramDialect reads in program.
+func programName(program string) string {
+	name := strings.TrimRight(program[strings.LastIndexAny(program, `/\:`)+1:], ". ")
+	// ToLower leaves ſ.
+	return strings.TrimSuffix(strings.ReplaceAll(strings.ToLower(name), "ſ", "s"), ".exe")
 }
