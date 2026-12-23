@@ -222,9 +222,11 @@ type reader struct {
 // where it is in a ${…} that is in "…", in the body of an unquoted here-document or in $((…)) or $[…], and
 // where it is in the offset or length of a ${…}. So is arithmetic that holds a $ or a backquote as quoted or
 // escaped text, or a $'…' with an escape: in $((…)), $[…], ((…)) or a for ((…)), in the offset or length of
-// a ${…}, or in a subscript of an element of a=(…), of an assignment or of a parameter. So is a # that
-// stands right after a quoted part, a substitution or an expansion and that the parser takes to start a
-// comment. No shell's own rules but Bash's are promised for a script that is read as Bash.
+// a ${…}, or in a subscript of an element of a=(…), of an assignment or of a parameter. That takes in the
+// pattern of a #, ##, %, %%, / or // there, as in $(( ${price//\$/} * 100 )): write p=${price//\$/} in a
+// line before, then $(( p * 100 )). So is a # that stands right after a quoted part, a substitution or an
+// expansion and that the parser takes to start a comment. No shell's own rules but Bash's are promised
+// for a script that is read as Bash.
 //
 // In the body of a here-document with an unquoted end word, a $(, backquote or ${ that holds a
 // backslash before a line end or, under <<-, a line that starts with a tab, is ErrUnparsed.

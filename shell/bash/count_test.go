@@ -339,6 +339,11 @@ func TestCommandsRefusesSomeOrdinaryTexts(t *testing.T) {
 			": \"${v#'${'}\"\n",
 			": \"${v#'{'}\"\n",
 		},
+		{
+			"an escaped $ in a pattern inside arithmetic",
+			"echo $(( ${price//\\$/} * 100 ))\n",
+			"p=${price//\\$/}\necho $(( p * 100 ))\n",
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
