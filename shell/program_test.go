@@ -34,15 +34,14 @@ func TestProgramDialectIsTheDialectOfAShellsName(t *testing.T) {
 		"pwsh-preview": {ps, ps},
 		"pwsh-lts":     {ps, ps},
 	}
-	for _, name := range []string{"bash", "sh", "zsh", "dash", "ash", "ksh", "ksh93", "mksh", "busybox", "busybox64u"} {
+	for _, name := range []string{"bash", "rbash", "sh", "zsh", "dash", "ash", "ksh", "ksh93", "mksh", "busybox", "busybox64u"} {
 		rows[name] = struct{ unix, windows answer }{posix, msys}
 	}
 	for _, name := range []string{"fish", "csh", "tcsh", "xonsh", "nu", "elvish"} {
 		rows[name] = struct{ unix, windows answer }{noDialect, noDialect}
 	}
 	for _, name := range []string{
-		"", ".exe", "git", "conhost", "openconsole", "bash.cmd", "bash.exe.exe", "-bash", "bash ", " sh", "/bin/sh",
-		`C:\Windows\cmd.exe`, "ssh", "fishd", "pwsh-daily", "xbusybox",
+		"", ".exe", "git", "conhost", "openconsole", "bash.cmd", "bash.exe.exe", "-bash", " sh", "bash .exe", "bash/", "ssh", "fishd", "pwsh-daily", "xbusybox",
 	} {
 		rows[name] = struct{ unix, windows answer }{notShell, notShell}
 	}
@@ -54,6 +53,17 @@ func TestProgramDialectIsTheDialectOfAShellsName(t *testing.T) {
 					t.Errorf("ProgramDialect(%d, %q) = %v, %v, want %v, no dialect %t", s, program, d, err, want.d, want.none)
 				}
 			}
+		}
+	}
+	// A path, and the spellings Windows and macOS take for the same file.
+	for program, want := range map[string]answer{
+		"bash ": msys, "bash.": msys, "bash.exe.": msys, "bash.exe ": msys, "ſh": msys, "baſh": msys,
+		"/usr/bin/bash": msys, `C:\Program Files\Git\bin\bash.exe`: msys, "C:cmd.exe": cmd, "cmd.exe ": cmd,
+		`C:\Windows\System32\CMD.EXE`: cmd, "/usr/local/bin/fish": noDialect,
+	} {
+		d, err := shell.ProgramDialect(shell.SystemWindows, program)
+		if d != want.d || errors.Is(err, shell.ErrNoDialect) != want.none {
+			t.Errorf("ProgramDialect(SystemWindows, %q) = %v, %v, want %v, no dialect %t", program, d, err, want.d, want.none)
 		}
 	}
 	for _, s := range []shell.System{0, 3} {

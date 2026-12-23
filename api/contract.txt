@@ -1,6 +1,6 @@
 shell	TestDotDotAfterALinkIsReadAsSystemPathSays	all	A ".." after a link is read from the text by a program that opens the path on Windows and by bash's cd, and behind the link by a program on every other system and by cd -P there.
 shell	TestLocalSystemIsTheSystemOfTheProcess	all	LocalSystem is SystemWindows on Windows and SystemUnix on every other system.
-shell	TestProgramDialectIsTheDialectOfAShellsName	all	ProgramDialect gives a shell's Dialect by its name in any case, with or without .exe, on each System, ErrNoDialect for a shell there is none for, and 0 and nil for any other name.
+shell	TestProgramDialectIsTheDialectOfAShellsName	all	ProgramDialect gives a shell's Dialect by its name in any case, with or without .exe, on each System, ErrNoDialect for a shell there is none for, and 0 and nil for a name that is no shell known here.
 shell	TestQuoteCmdIsReadBackByCmdExe	windows	A line Quote writes for Cmd, run by cmd.exe itself, gives a native program the argv that was quoted.
 shell	TestQuoteMSYSIsThePOSIXLineBehindTheTwoAssignments	all	Quote in MSYS writes MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' and then the POSIX line, word for word, and the empty line for an empty argv.
 shell	TestQuoteMSYSLineGivesAProgramTheArgvInGitBash	windows	A line Quote writes for MSYS, run by the bash of Git for Windows, gives a native program the argv that was quoted, a word that starts with a slash among them.
@@ -43,3 +43,4 @@ shell/bash	TestCommandsRemovesQuotesAndMarksExpansions	all	Commands gives words 
 shell/bash	TestCommandsStripsWrappersAndTheirOptions	all	Commands leaves out leading assignments and the wrappers it names, with their options and values.
 shell/bash	TestCommandsTakesOffSudosRun	all	The word run after sudo's options is taken off with sudo, and after -- it is the command.
 shell/bash	TestCommandsTakesQuotedTextAndHeredocsAsData	all	Commands takes a quoted string, a comment and the text of a heredoc that feeds no shell as data.
+shell/bash	TestEveryShellCommandsReadsIsAShellToProgramDialect	all	Every shell whose -c script Commands reads is, to ProgramDialect, a shell and not 0 with a nil error.

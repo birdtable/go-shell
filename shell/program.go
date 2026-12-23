@@ -12,15 +12,19 @@ var ErrNoDialect = errors.New("shell: no dialect")
 // errSystem is a System that is neither of the two.
 var errSystem = errors.New("shell: unknown system")
 
-// ProgramDialect is the Dialect the program named program reads on s, from its name alone, in any case and with
-// or without .exe. The name is the last part of a path: cutting the path is the caller's.
+// ProgramDialect is the Dialect the program named program reads on s, from its name alone. program may be a path:
+// the name is what follows the last /, \ or :, without the dots and spaces it ends in, which Windows drops, then
+// without one .exe, in any case, and ſ is read as s, as macOS's file system reads it.
 //
-//   - bash, sh, zsh, dash, ash, ksh, ksh93, mksh and any busybox* are POSIX on SystemUnix and MSYS on SystemWindows.
+//   - bash, rbash, sh, zsh, dash, ash, ksh, ksh93, mksh and any busybox* are POSIX on SystemUnix and MSYS on SystemWindows.
 //   - pwsh, pwsh-preview and pwsh-lts are PowerShell on both.
 //   - cmd is Cmd and powershell is PowerShell on SystemWindows.
 //   - fish, csh, tcsh, xonsh, nu and elvish, and on SystemWindows wsl and wslhost, which can run any shell, are
 //     shells with no dialect here: 0 and an error that wraps ErrNoDialect.
 //   - Any other name is no shell known here: 0 and nil. On SystemUnix that includes cmd, powershell, wsl and wslhost.
+//
+// Under WSL the System is SystemUnix and cmd, powershell and wsl still start the Windows shells, though each is no
+// shell known here. The first word of busybox is an applet, so its -c is not always the -c of sh.
 //
 // A System that is neither of the two is an error. The answer is by name, and any program can take any name, so a
 // guard must not rest on it alone.
@@ -34,9 +38,11 @@ func ProgramDialect(s System, program string) (Dialect, error) {
 		// say: the MSYS line is harmless where nothing is rewritten.
 		posixShell = MSYS
 	}
-	name := strings.TrimSuffix(strings.ToLower(program), ".exe")
+	name := strings.TrimRight(program[strings.LastIndexAny(program, `/\:`)+1:], ". ")
+	// ToLower leaves ſ.
+	name = strings.TrimSuffix(strings.ReplaceAll(strings.ToLower(name), "ſ", "s"), ".exe")
 	switch name {
-	case "bash", "sh", "zsh", "dash", "ash", "ksh", "ksh93", "mksh":
+	case "bash", "rbash", "sh", "zsh", "dash", "ash", "ksh", "ksh93", "mksh":
 		return posixShell, nil
 	case "pwsh", "pwsh-preview", "pwsh-lts": // Linux names a preview or LTS process for the link that started it.
 		return PowerShell, nil

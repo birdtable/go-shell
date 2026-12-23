@@ -14,21 +14,22 @@ import (
 func TestDotDotAfterALinkIsReadAsSystemPathSays(t *testing.T) {
 	t.Parallel()
 	root := filepath.ToSlash(t.TempDir())
-	for _, d := range []string{"here", "there/deep"} {
+	for _, d := range []string{"here", "there/deep", "there/only"} {
 		if err := os.MkdirAll(root+"/"+d, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, d := range []string{"here", "there"} {
-		if err := os.WriteFile(root+"/"+d+"/marker", []byte(d), 0o600); err != nil {
+	for file, text := range map[string]string{"here/marker": "here", "there/marker": "there", "there/only/marker": "only"} {
+		if err := os.WriteFile(root+"/"+file, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// A junction on Windows: a symbolic link needs a right an account may not have.
 	windows := filepath.Separator == '\\'
-	bash, want := "bash", "there"
+	bash, native, msysCat, physical := "bash", "there", "there", "there"
 	if windows {
-		bash, want = filepath.Join(os.Getenv("ProgramFiles"), "Git", "bin", "bash.exe"), "here"
+		bash = filepath.Join(os.Getenv("ProgramFiles"), "Git", "bin", "bash.exe")
+		native, msysCat, physical = "here", "unmeasured", "unmeasured"
 		out, err := exec.CommandContext(t.Context(), "cmd", "/c", "mklink", "/J", filepath.FromSlash(root+"/here/link"), filepath.FromSlash(root+"/there/deep")).CombinedOutput()
 		if err != nil {
 			t.Fatalf("mklink: %v: %s", err, out)
@@ -38,20 +39,32 @@ func TestDotDotAfterALinkIsReadAsSystemPathSays(t *testing.T) {
 	}
 	// Joined by hand: filepath.Join takes the ".." out itself.
 	path := root + "/here/link/../marker"
-	if got, err := os.ReadFile(path); err != nil || string(got) != want {
-		t.Errorf("a program that opens %s reads %q, %v, want %q", path, got, err, want)
+	if got, err := os.ReadFile(path); err != nil || string(got) != native {
+		t.Errorf("a program that opens %s reads %q, %v, want %q", path, got, err, native)
 	}
-	line, err := shell.Quote(shell.POSIX, []string{root + "/here/link/.."})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct{ cd, want string }{{"cd ", "here"}, {"cd -P ", want}} {
-		if c.cd == "cd -P " && windows {
-			continue
+	quoted := func(word string) string {
+		line, err := shell.Quote(shell.POSIX, []string{word})
+		if err != nil {
+			t.Fatal(err)
 		}
-		out, err := exec.CommandContext(t.Context(), bash, "--noprofile", "--norc", "-c", c.cd+line+" && cat marker").CombinedOutput()
+		return line
+	}
+	rows := []struct{ line, want string }{
+		{"cd " + quoted(root+"/here/link/..") + " && cat marker", "here"},
+		{"cd -P " + quoted(root+"/here/link/..") + " && cat marker", physical},
+		{"cat " + quoted(path), msysCat},
+		{"cd " + quoted(root+"/here") + " && cat link/../marker", msysCat},
+		// No folder is where the text says, so bash takes the word as written.
+		{"cd " + quoted(root+"/here/link/../only") + " && cat marker", "only"},
+	}
+	if windows {
+		// The same path as Git Bash writes it itself, /c/...
+		rows = append(rows, struct{ line, want string }{"cat " + quoted("/"+strings.ToLower(root[:1])+path[2:]), msysCat})
+	}
+	for _, c := range rows {
+		out, err := exec.CommandContext(t.Context(), bash, "--noprofile", "--norc", "-c", c.line).CombinedOutput()
 		if err != nil || strings.TrimSpace(string(out)) != c.want {
-			t.Errorf("bash after %s: %q, %v, want %q", c.cd+line, out, err, c.want)
+			t.Errorf("bash %s: %q, %v, want %q", c.line, out, err, c.want)
 		}
 	}
 }
