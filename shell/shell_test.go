@@ -51,6 +51,11 @@ func TestQuoteLines(t *testing.T) {
 		{"cmd program with a plus", shell.Cmd, []string{`ver+x.exe`}, `"ver+x.exe"`},
 		{"cmd program with an opening bracket", shell.Cmd, []string{`ver[x.exe`}, `"ver[x.exe"`},
 		{"cmd program with a closing bracket", shell.Cmd, []string{`ver]x.exe`}, `"ver]x.exe"`},
+		{"cmd program behind a built-in and a dot", shell.Cmd, []string{"echo.x"}, `"echo.x"`},
+		{"cmd program in a folder named as a built-in", shell.Cmd, []string{`ver\argv`}, `"ver\argv"`},
+		{"cmd program named as a built-in in capitals", shell.Cmd, []string{"VER.EXE"}, `"VER.EXE"`},
+		{"cmd program that is no built-in", shell.Cmd, []string{"git.exe"}, "git.exe"},
+		{"cmd program named as a built-in in a folder", shell.Cmd, []string{`C:\x\ver.exe`}, `C:\x\ver.exe`},
 		{"empty argv", shell.POSIX, nil, ""},
 	}
 	for _, c := range cases {

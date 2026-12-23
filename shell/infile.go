@@ -23,7 +23,8 @@ import (
 // two other characters. A line of ASCII alone needs no code page.
 //
 // The first word is the program's name. In Cmd one with a space, =, a comma, a semicolon, a /, a +, a [, a ] or any
-// character outside ASCII, or with a leading : or @, is in plain double quotes. Such a line, handed to cmd as a command
+// character outside ASCII, or with a leading : or @, is in plain double quotes, and so is one with a built-in command's
+// name before its first ., \ or :. A first word that is a built-in's name and nothing more runs the built-in. Such a line, handed to cmd as a command
 // and not read from the file, is run by cmd /d /s /c "line", never by plain cmd /c, which can take the outer quotes off:
 // the program may not start, and an & in its name starts a second command.
 //

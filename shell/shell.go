@@ -98,8 +98,9 @@ var (
 // like a path after the shell's parse, which quoting does not stop: a POSIX line does not promise the program the argv there, and the MSYS dialect does. Its line is the POSIX line, word for word, behind
 // MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*', which switch the rewriting off for that command in Git for Windows and in MSYS2, and it refuses what POSIX refuses and, with ErrBestFit, a best-fit rune: the line it writes always starts a Windows program.
 // In Cmd the first word is the program, and cmd has to find its end: one with a space, =, a comma, a semicolon, a /, a +, a [, a ] or any
-// character outside ASCII, or with a leading : or @, is in plain double quotes, and one with a double quote is refused
-// (ErrCmdChar). The line is for a prompt, a batch file or cmd /d /s /c "line". A line that starts with a double quote is
+// character outside ASCII, or with a leading : or @, is in plain double quotes, and so is one with a built-in command's
+// name before its first ., \ or : (echo.x, ver\argv, VER.EXE); one with a double quote is refused (ErrCmdChar). A first
+// word that is a built-in's name and nothing more, as echo or ver, stays bare and runs the built-in. The line is for a prompt, a batch file or cmd /d /s /c "line". A line that starts with a double quote is
 // run by cmd /d /s /c "line", never by plain cmd /c, which can take the outer quotes off: the program may not start, and
 // an & in its name starts a second command.
 // The refusals hold for every word, the first included. An empty argv is "".
@@ -135,7 +136,7 @@ func word(d Dialect, a string, first bool) string {
 	case Cmd:
 		// cmd cuts a bare program name at each of these (a relative a/b.exe ran a) and at U+00A0, U+202F and U+2007, at a +, [ or
 		// ] after a built-in command's name, and a caret before a quote hides the quoted region it has to see to find the program.
-		if first && (strings.ContainsAny(a, " =,;/+[]") || strings.HasPrefix(a, ":") || strings.HasPrefix(a, "@") || strings.ContainsFunc(a, outsideASCII)) {
+		if first && (strings.ContainsAny(a, " =,;/+[]") || strings.HasPrefix(a, ":") || strings.HasPrefix(a, "@") || strings.ContainsFunc(a, outsideASCII) || behindBuiltIn(a)) {
 			return `"` + a + `"`
 		}
 		return cmd(a)
@@ -144,6 +145,23 @@ func word(d Dialect, a string, first bool) string {
 	case POSIX, MSYS:
 	}
 	return posix(a, first)
+}
+
+// behindBuiltIn says whether the name of one of cmd's internal commands stands before the first ., \ or : of a: cmd
+// breaks a bare word there and runs the built-in, unless the whole word is the path of a file.
+func behindBuiltIn(a string) bool {
+	i := strings.IndexAny(a, `.\:`)
+	if i < 0 {
+		return false
+	}
+	switch strings.ToLower(a[:i]) {
+	case "assoc", "break", "call", "cd", "chdir", "cls", "color", "copy", "date", "del", "dir", "dpath", "echo", "endlocal",
+		"erase", "exit", "for", "ftype", "goto", "if", "keys", "md", "mkdir", "mklink", "move", "path", "pause", "popd",
+		"prompt", "pushd", "rd", "rem", "ren", "rename", "rmdir", "set", "setlocal", "shift", "start", "time", "title",
+		"type", "ver", "verify", "vol":
+		return true
+	}
+	return false
 }
 
 func refuse(d Dialect, a string, first bool) error {
