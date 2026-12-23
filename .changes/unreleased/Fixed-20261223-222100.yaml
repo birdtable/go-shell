@@ -1,0 +1,3 @@
+kind: Fixed
+body: "shell/bash's `Commands` reads a here-document whose quoted end word stands before CR LF, and a last carriage return with no line end after a here-document that ends before the last line. A text with a here-document and carriage returns can still be `ErrUnparsed`; write it with plain line ends."
+time: 2026-12-23T22:21:00Z

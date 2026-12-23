@@ -143,6 +143,9 @@ func TestCommandsRefusesACarriageReturnAtALineEndAndElsewhere(t *testing.T) {
 		{"the line itself", both},
 		{"written as escapes", "bash -c " + ansi(both)},
 		{"the last one deciding where a here-document ends", "sh <<git\\ push\\ \\#\r\ngit push #\r"},
+		{"the last one after a quoted end word's line", "cat <<'E'\r\nx\r\nE\r"},
+		{"the last one where the here-document is in a nested script", "bash -c " + ansi("cat <<E\r\nx\r\nE\r")},
+		{"the last one where only the reading without them holds the here-document", "x\\\r\n#<<E\r\nE\r"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

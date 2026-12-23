@@ -109,8 +109,8 @@ func (w word) whole() word {
 
 // reader holds what one call of Commands has left to spend and has found.
 type reader struct {
-	// docs is how many here-documents the readings so far hold.
-	docs int
+	// lastDocs is how many here-documents of the readings so far end at the last line of their text.
+	lastDocs int
 	// reread is how many further readings of a script have been made.
 	reread int
 	depth  int
@@ -188,7 +188,8 @@ type reader struct {
 // So is a text, the line or a script in it, that holds a $, one or more backslashes and a newline in a
 // row, or a comment that ends in a backslash, or a carriage return both at a line end and elsewhere.
 // A carriage return that ends the text counts as one elsewhere only where a reading holds a
-// here-document.
+// here-document whose end line is the last line of its text. A text with a here-document and carriage
+// returns can be ErrUnparsed; written with plain line ends it has none of that.
 // So is a here-document whose end word is not one plain or quoted string. Commands looks in the text
 // for the lines of each, from the line after the one that opens it to the first line that is the end
 // word, and is ErrUnparsed where the parser starts or ends the document elsewhere, or where it is in
@@ -288,7 +289,7 @@ func (r *reader) read(s script, depth int) error {
 	// A shell that drops a carriage return before a line end and keeps any other one runs what neither
 	// reading gives, so a text that holds one of each is not read. One that ends the text is left out of
 	// the count, as it changes only the last word, which the two readings give both ways, but not where a
-	// reading holds a here-document: there it can decide which line ends one.
+	// reading holds a here-document that ends at the last line: there it can decide which line ends it.
 	if mixedCR(strings.TrimSuffix(s.text, "\r")) {
 		return errMixedCR
 	}
@@ -296,7 +297,7 @@ func (r *reader) read(s script, depth int) error {
 	if err != nil {
 		return err
 	}
-	from, docs := len(r.out), r.docs
+	from, lastDocs := len(r.out), r.lastDocs
 	if err := r.walk(s, strings.ReplaceAll(s.text, "\r", string([]byte{in})), in, depth); err != nil {
 		return err
 	}
@@ -305,7 +306,7 @@ func (r *reader) read(s script, depth int) error {
 	if err := r.walk(removed, removed.text, 0, depth); err != nil {
 		return err
 	}
-	if r.docs > docs && mixedCR(s.text) {
+	if r.lastDocs > lastDocs && mixedCR(s.text) {
 		return errMixedCR
 	}
 	r.out = once(r.out, from, mid)
@@ -313,9 +314,9 @@ func (r *reader) read(s script, depth int) error {
 }
 
 // parse is the syntax of s, for walk, which has parsed and in from its caller. It is ErrUnparsed where the
-// parser may read otherwise than Bash does. docs is how many here-documents it holds.
-func (s script) parse(parsed string, in byte) (*syntax.File, int, *overrun, error) {
-	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash), syntax.KeepComments(true)).Parse(strings.NewReader(parsed), "")
+// parser may read otherwise than Bash does. last is how many of its here-documents end at its last line.
+func (s script) parse(parsed string, in byte) (file *syntax.File, last int, later *overrun, err error) {
+	file, err = syntax.NewParser(syntax.Variant(syntax.LangBash), syntax.KeepComments(true)).Parse(strings.NewReader(parsed), "")
 	if err != nil {
 		if in != 0 {
 			err = restoreError(err, in)
@@ -325,8 +326,8 @@ func (s script) parse(parsed string, in byte) (*syntax.File, int, *overrun, erro
 	if in != 0 {
 		restore(file, in)
 	}
-	docs, later, err := s.unsure(file)
-	return file, docs, later, err
+	last, later, err = s.unsure(file)
+	return file, last, later, err
 }
 
 // walk adds the commands of s. parsed is what the parser is given, byte for byte as long as s.text,
@@ -338,11 +339,11 @@ func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 	if err := r.spend(len(s.text)); err != nil {
 		return err
 	}
-	file, docs, later, err := s.parse(parsed, in)
+	file, last, later, err := s.parse(parsed, in)
 	if err != nil {
 		return err
 	}
-	r.docs += docs
+	r.lastDocs += last
 	from := len(r.out)
 	// timed are the calls that follow the shell's own time word, each with that word and its -p.
 	timed := map[syntax.Command][]word{}
