@@ -2,6 +2,8 @@ package bash
 
 import (
 	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -13,6 +15,15 @@ type substitution struct{ open, shut int }
 // counts bound what the searches of one script's substitutions read, as a multiple of its length.
 const counts = 16
 
+// rereads bound how many further readings one line may take.
+const rereads = 16
+
+// overrun is a substitution that the count closes at at, after its own ).
+type overrun struct {
+	substitution
+	at int
+}
+
 // counter finds the ) of a substitution by counting parentheses over text, the lines of its
 // here-documents taken as shell text too.
 type counter struct {
@@ -21,6 +32,8 @@ type counter struct {
 	left int
 	// done holds the substitutions counted, by where they open.
 	done map[int]bool
+	// later is the first substitution that the count closes after the parser does, or nil.
+	later *overrun
 }
 
 func newCounter(text string) *counter {
@@ -42,7 +55,8 @@ func (c *counter) document(doc parsedDoc, from int, expands bool) error {
 }
 
 // check is the error of s, which holds a here-document whose lines start at from: s is closed before
-// them, or the count closes it elsewhere than the parser does, or does not read it.
+// them, or the count closes it before the parser does, or does not read it. One that it closes later is kept
+// for reader.again.
 func (c *counter) check(s substitution, from int) error {
 	if s.shut < from {
 		return fmt.Errorf("%w: a substitution is closed before the lines of its here-document", ErrUnparsed)
@@ -59,8 +73,55 @@ func (c *counter) check(s substitution, from int) error {
 	if c.left -= read; c.left < 0 {
 		return fmt.Errorf("%w: its substitutions with here-documents take too long to check", ErrUnparsed)
 	}
-	if !ok || (at >= 0 && at != s.shut) {
+	if !ok || (at >= 0 && at < s.shut) {
 		return fmt.Errorf("%w: a substitution with a here-document may not end where it is read to", ErrUnparsed)
+	}
+	if at > s.shut && (c.later == nil || s.open < c.later.open) {
+		c.later = &overrun{s, at}
+	}
+	return nil
+}
+
+// again is the error of the reading of s with l, from its opening to where the count closes it,
+// replaced by a substitution that runs ":". That reading must give no other command than those of
+// s, which start at from in r.out, save the ":".
+func (r *reader) again(s script, parsed string, in byte, depth int, l overrun, from int) error {
+	refused := fmt.Errorf("%w: a substitution with a here-document may not end where it is read to", ErrUnparsed)
+	if r.reread++; r.reread > rereads || slices.ContainsFunc(s.expanded, func(e span) bool { return e.end > l.open }) {
+		return refused
+	}
+	cut := func(text string) string { return text[:l.open] + ":" + text[l.at:] }
+	second := *r
+	second.out = nil
+	shorter := s
+	shorter.text = cut(s.text)
+	if err := second.walk(shorter, cut(parsed), in, depth); err != nil {
+		return err
+	}
+	r.reread, r.budget = second.reread, second.budget
+	// A word of the first reading holds the substitution as it is written.
+	opening := s.text[l.open-len("$(") : l.open]
+	short := strings.NewReplacer(s.text[l.open-len("$("):l.shut+1], opening+":)")
+	replaced := func(words []string) []string {
+		out := slices.Clone(words)
+		for i := range out {
+			out[i] = short.Replace(out[i])
+		}
+		return out
+	}
+	var first []Command
+	for _, c := range r.out[from:] {
+		c.Words, c.Prefixes = replaced(c.Words), slices.Clone(c.Prefixes)
+		for i := range c.Prefixes {
+			c.Prefixes[i].Words = replaced(c.Prefixes[i].Words)
+		}
+		first = append(first, c)
+	}
+	for _, c := range second.out {
+		same := func(d Command) bool { return reflect.DeepEqual(c, d) }
+		if !slices.Equal(c.Words, []string{":"}) && !slices.ContainsFunc(first, same) {
+			return refused
+		}
 	}
 	return nil
 }

@@ -12,12 +12,13 @@ import (
 // unsure is the error of these forms in file, the parse of s: a comment that ends in a backslash, after
 // which the parser reads on in the same command, and a here-document that ends refuses. Bash reads on
 // after such a comment's line.
-func (s script) unsure(file *syntax.File) (int, error) {
+func (s script) unsure(file *syntax.File) (int, *overrun, error) {
 	docs, err := s.hereDocs(file)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	return len(docs), s.ends(docs)
+	later, err := s.ends(docs)
+	return len(docs), later, err
 }
 
 // parsedDoc is a here-document of a script, as the parser has it.
@@ -80,19 +81,19 @@ func inSubstitutions(r *syntax.Redirect, around []syntax.Node) parsedDoc {
 // plain or quoted string, or that the parser does not start and end where a search of the text does;
 // of a substitution around one that a count of its parentheses does not end where the parser does; and
 // of a substitution in the body of one that joined lines or tabs change.
-func (s script) ends(docs []parsedDoc) error {
+func (s script) ends(docs []parsedDoc) (*overrun, error) {
 	// after is, for the start of the line after an opening one, where the next of its documents starts.
 	after := map[int]int{}
 	count := newCounter(s.text)
 	for _, doc := range docs {
 		// Bash takes a backslash off some pairs in backquotes before it reads what is in them.
 		if doc.backquoted {
-			return fmt.Errorf("%w: a here-document is in backquotes", ErrUnparsed)
+			return nil, fmt.Errorf("%w: a here-document is in backquotes", ErrUnparsed)
 		}
 		r := doc.r
 		end, quoted, plain := endWord(r.Word)
 		if !plain {
-			return fmt.Errorf("%w: a here-document's end word is not one plain or quoted string", ErrUnparsed)
+			return nil, fmt.Errorf("%w: a here-document's end word is not one plain or quoted string", ErrUnparsed)
 		}
 		word := int(r.Word.End().Offset())
 		line := nextLine(s.text, word)
@@ -103,14 +104,14 @@ func (s script) ends(docs []parsedDoc) error {
 		d := hereDoc{text: s.text, end: end, joins: !quoted, tabs: r.Op == syntax.DashHdoc, inside: doc.inside}
 		from, to, found := d.find(start)
 		if !found || !d.parsedAt(r, word, start, from, to) {
-			return fmt.Errorf("%w: a here-document may not end where it is read to", ErrUnparsed)
+			return nil, fmt.Errorf("%w: a here-document may not end where it is read to", ErrUnparsed)
 		}
 		after[line] = min(to+1, len(s.text))
 		if err := count.document(doc, from, !quoted); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return count.later, nil
 }
 
 // hereDoc is what the search for the end of one here-document of text goes by.
