@@ -106,16 +106,7 @@ func Quote(d Dialect, argv []string) (string, error) {
 		if err := refuse(d, a, i == 0); err != nil {
 			return "", fmt.Errorf("shell: argument %d %w", i, err)
 		}
-		switch d {
-		case PowerShell:
-			words[i] = powerShell(a)
-		case Cmd:
-			words[i] = cmd(a)
-		case POSIX, MSYS:
-			words[i] = posix(a, i == 0)
-		case Windows:
-			words[i] = windows(a)
-		}
+		words[i] = word(d, a, i == 0)
 	}
 	line := strings.Join(words, " ")
 	// A quoted word first is a string to PowerShell, not a command: the call operator runs it.
@@ -126,6 +117,20 @@ func Quote(d Dialect, argv []string) (string, error) {
 		line = msysPrefix + line
 	}
 	return line, nil
+}
+
+// word writes a, which no refusal holds, as one word of d.
+func word(d Dialect, a string, first bool) string {
+	switch d {
+	case PowerShell:
+		return powerShell(a)
+	case Cmd:
+		return cmd(a)
+	case Windows:
+		return windows(a)
+	case POSIX, MSYS:
+	}
+	return posix(a, first)
 }
 
 func refuse(d Dialect, a string, first bool) error {

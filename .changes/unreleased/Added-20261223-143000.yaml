@@ -1,0 +1,3 @@
+kind: Added
+body: shell's QuoteInFile writes an argv as one line of a batch file or an sh script.
+time: 2026-12-23T14:30:00Z
