@@ -207,7 +207,8 @@ type reader struct {
 // one not closed before the string's end, is not counted over, and the line is ErrUnparsed, as is one
 // whose counts or further readings would be too many.
 //
-// A substitution with a here-document that starts with a # is ErrUnparsed, whatever the count finds.
+// A substitution with a here-document that starts with a # is ErrUnparsed, whatever the count finds, and
+// so is one in "…" with a line that has a # and ends in a backslash.
 //
 // A <( or >( is counted both with its comments and without them. A here-document in a substitution is
 // read only where all around it is of these: a command's word, bare or in "…", an assignment's value, a

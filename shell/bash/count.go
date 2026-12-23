@@ -67,6 +67,27 @@ func (c *counter) document(doc parsedDoc, from int, body string, expands bool) e
 	return joinedOrTabbed(c.text, doc.r.Hdoc, doc.r.Op == syntax.DashHdoc)
 }
 
+// comments is the error of a # in s, which holds a here-document: one that s opens with, or, where s is
+// in "…", one on a line that ends in a backslash.
+func (c *counter) comments(s substitution) error {
+	rest := c.text[s.open:]
+	for strings.HasPrefix(rest, "\\\n") {
+		rest = rest[len("\\\n"):]
+	}
+	if strings.HasPrefix(rest, "#") {
+		return fmt.Errorf("%w: a substitution with a here-document opens with a #", ErrUnparsed)
+	}
+	if !s.quoted {
+		return nil
+	}
+	for line := range strings.SplitSeq(c.text[s.open:s.shut], "\n") {
+		if strings.Contains(line, "#") && joinsNext(line) {
+			return fmt.Errorf("%w: a quoted substitution with a here-document has a line with a # that a backslash ends", ErrUnparsed)
+		}
+	}
+	return nil
+}
+
 // check is the error of s, which holds a here-document whose lines start at from: s is closed before
 // them, or the count closes it before the parser does, or does not read it. One that it closes later is kept
 // for reader.again.
@@ -78,12 +99,8 @@ func (c *counter) check(s substitution, from int) error {
 		return nil
 	}
 	c.done[s.open] = true
-	rest := c.text[s.open:]
-	for strings.HasPrefix(rest, "\\\n") {
-		rest = rest[len("\\\n"):]
-	}
-	if strings.HasPrefix(rest, "#") {
-		return fmt.Errorf("%w: a substitution with a here-document opens with a #", ErrUnparsed)
+	if err := c.comments(s); err != nil {
+		return err
 	}
 	// The count of a <( or >( is made with its comments and without them.
 	readings := []bool{s.quoted}

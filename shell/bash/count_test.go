@@ -75,6 +75,7 @@ func TestCommandsRefusesASubstitutionWhoseEndACountPutsElsewhere(t *testing.T) {
 		{"a comment in a substitution in a subscript", "a[$(: <<'E' # ]=1\necho RAN\nE\n)]=2\n"},
 		{"a substitution in $[…]", ": $[1+$(: <<'E' # ]\necho RAN\nE\necho 1)]\n"},
 		{"a substitution in a quoted $[…]", ": \"$[1+$(: <<'E' # ]\necho RAN\nE\necho 1)]\"\n"},
+		{"a joined line with a # in a quoted substitution", "x=\"$(\n: <<'E'\n#'\\\n)' $(echo RAN >&2)\nE\n)\"\n"},
 		{"a quote, then a quoted )", message("it's done") + " && echo 'a)'"},
 		{"more further readings than are made", strings.Repeat(message("it's")+" && ", 39) + message("it's")},
 	} {
@@ -119,6 +120,7 @@ func TestCommandsReadsASubstitutionThatEndsWhereItIsRead(t *testing.T) {
 		{"a case pattern", "case x in $(cat <<'E'\nx\nE\n)) :;; esac\n", []string{"cat", ":"}},
 		{"a declaration", "export x=$(cat <<'E'\nx\nE\n)\n", []string{"export|x=$(cat <<'E'\nx\nE\n)", "cat"}},
 		{"the commands that hold commands", "f() { if :; then (for i in 1; do until :; do : | x=$(cat <<'E'\nx\nE\n); done; done); fi; }\n", []string{":", ":", ":", "cat"}},
+		{"a command over two lines in a quoted substitution", ": \"$(cat <<'E'\nfix #1\necho a \\\n  b\nE\n)\"\n", []string{":|$(cat <<'E'\nfix #1\necho a \\\n  b\nE\n)", "cat"}},
 		{"balanced parentheses", substituted("(b) zz"+echo, after), plain},
 		{"a ) in single quotes", substituted("zz ')' zz"+echo, after), plain},
 		{"a ) in double quotes", substituted(`zz ")" zz`+echo, after), plain},
