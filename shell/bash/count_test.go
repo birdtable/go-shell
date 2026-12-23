@@ -1,6 +1,7 @@
 package bash_test
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -199,5 +200,32 @@ func TestCommandsReadsASubstitutionInABody(t *testing.T) {
 				t.Errorf("%q: got %q, want %q", c.line, got, c.want)
 			}
 		})
+	}
+}
+
+func TestCommandsRefusesACommandInSingleQuotesInAQuotedExpansion(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, line string }{
+		{"a command in quotes in a quoted default", ": \"${y:-'$(echo RAN >&2)'}\"\n"},
+		{"the same with -", ": \"${y-'$(echo RAN >&2)'}\"\n"},
+		{"the same with +", "y=1; : \"${y+'$(echo RAN >&2)'}\"\n"},
+		{"the same with #", "y=1; : \"${y#'$(echo RAN >&2)'}\"\n"},
+		{"the same in the lines of a here-document", ": <<F\n${y-'$(echo RAN >&2)'}\nF\n"},
+		{"the same with the $ cut from the ( by a joined line", ": \"${y-'$\\\n(echo RAN >&2)'}\"\n"},
+		{"the same in arithmetic", ": $(( ${y-'$(echo RAN >&2)'} ))\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got, err := bash.Commands(c.line, bash.Limits{}); !errors.Is(err, bash.ErrUnparsed) {
+				t.Errorf("%q: %v, %v, want ErrUnparsed", c.line, got, err)
+			}
+		})
+	}
+	for _, word := range []string{"${x:-'a b'}", "${x:-'$5'}", "${x:-'foo$'}", "${x:-'$y'}"} {
+		line := ": \"" + word + "\"\n"
+		got, err := bash.Commands(line, bash.Limits{})
+		if err != nil || len(got) != 1 || !slices.Equal(got[0].Words, []string{":", word}) || got[0].Literal {
+			t.Errorf("%q: %v, %v, want the word, not as fixed text", line, got, err)
+		}
 	}
 }

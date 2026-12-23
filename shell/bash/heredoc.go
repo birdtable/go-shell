@@ -53,6 +53,10 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, error) {
 			if strings.HasSuffix(strings.TrimRight(line, "\r"), `\`) {
 				err = fmt.Errorf("%w: a comment ends in a backslash", ErrUnparsed)
 			}
+		case *syntax.SglQuoted:
+			if runsInQuotes(n, around) {
+				err = fmt.Errorf("%w: a '…' that Bash may not read as quotes holds what can run a command; write the default without the single quotes, or set it in a line before", ErrUnparsed)
+			}
 		case *syntax.Redirect:
 			if n.Op == syntax.Hdoc || n.Op == syntax.DashHdoc {
 				docs = append(docs, inSubstitutions(n, around))
@@ -63,6 +67,45 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, error) {
 	// Bash reads them in the order of their words, which the walk does not keep.
 	slices.SortFunc(docs, func(a, b parsedDoc) int { return cmp.Compare(a.r.Word.End().Offset(), b.r.Word.End().Offset()) })
 	return docs, err
+}
+
+// runsInQuotes says whether q, the last of around, may be no quoting to Bash, so that it runs what q
+// holds: q is in a ${…} that is in "…", in the lines of a here-document or in arithmetic, or is in the
+// offset or length of one.
+func runsInQuotes(q *syntax.SglQuoted, around []syntax.Node) bool {
+	if !startsCommand(q) {
+		return false
+	}
+	// quoted is set where '…' in a ${…} does not quote, and runs where q is in such a one.
+	quoted, runs := false, false
+	for i, a := range around[:len(around)-1] {
+		switch a := a.(type) {
+		case *syntax.DblQuoted, *syntax.ArithmExp:
+			quoted = true
+		case *syntax.Redirect:
+			quoted = quoted || a.Hdoc != nil && around[i+1] == syntax.Node(a.Hdoc)
+		case *syntax.ParamExp:
+			runs = runs || quoted || a.Slice != nil && slices.Contains([]syntax.Node{a.Slice.Offset, a.Slice.Length}, around[i+1])
+		case *syntax.CmdSubst, *syntax.ProcSubst:
+			quoted, runs = false, false
+		}
+	}
+	return runs
+}
+
+// startsCommand says whether q holds what can run a command where q is not quoting: a $(, ${, $[ or
+// backquote, with each backslash and newline taken out, or in $'…' an escape that may stand for one.
+func startsCommand(q *syntax.SglQuoted) bool {
+	text := strings.ReplaceAll(q.Value, "\\\n", "")
+	if strings.Contains(text, "`") || strings.Contains(text, "$(") || strings.Contains(text, "${") || strings.Contains(text, "$[") {
+		return true
+	}
+	for i := 0; q.Dollar && i+1 < len(text); i++ {
+		if text[i] == '\\' && strings.IndexByte("xuU01234567c", text[i+1]) >= 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // inSubstitutions is r with what the nodes around it say of it.
