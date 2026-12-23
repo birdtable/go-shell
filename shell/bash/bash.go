@@ -167,6 +167,11 @@ type reader struct {
 // or take the last as the line's last. It is ErrUnparsed when either reading is, so a script file whose
 // lines end in CR LF can be, one with an if and then for instance.
 //
+// A script's carriage return counts where the line writes it as an escape too, as in bash -c $'a\r' or
+// env -S's \r, at every depth. Scripts read both ways inside one another can double the work at each
+// depth, and Limits holds it: the line is ErrUnparsed. A carriage return that only a program would make,
+// as printf's \r does, is not read, nor is $'\cM'.
+//
 // A line it cannot read is ErrUnparsed, and no command is returned with it.
 func Commands(line string, l Limits) ([]Command, error) {
 	if l.Depth <= 0 {

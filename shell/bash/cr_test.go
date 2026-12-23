@@ -87,3 +87,77 @@ func TestCommandsRefusesALineWithACarriageReturnItCannotRead(t *testing.T) {
 		})
 	}
 }
+
+// ansi is s as one $'…' word.
+func ansi(s string) string {
+	return "$'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`, "\r", `\r`, "\n", `\n`).Replace(s) + "'"
+}
+
+// What it costs when this fails: a script whose carriage return is written as an escape, so that the
+// line itself holds none, is read one way only.
+func TestCommandsReadsACarriageReturnAScriptHoldsAsAnEscape(t *testing.T) {
+	t.Parallel()
+	both := []string{"echo|a\r#", push, "echo|a#"}
+	for _, c := range []struct {
+		name, line string
+		want       []string
+	}{
+		{"bash -c", `bash -c $'echo a\r#; git push'`, both},
+		{"eval", `eval $'echo a\r#; git push'`, both},
+		{"trap", `trap $'echo a\r#; git push' EXIT`, both},
+		{"env -S", `env -S 'bash -c "echo a\r#; git push"'`, []string{"W:env echo|a\r#", "W:env " + push, "W:env echo|a#"}},
+		{"bash -c two deep", "bash -c " + ansi("bash -c "+ansi("echo a\r#; git push")), both},
+		{"eval two deep", "eval " + ansi("eval "+ansi("echo a\r#; git push")), both},
+		{"at a line's end", `bash -c $'git pull\r\ngit push\r\n'`, []string{"git|pull\r", "git|push\r", "git|pull", push}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if strings.Contains(c.line, "\r") {
+				t.Fatalf("%q holds a carriage return itself", c.line)
+			}
+			if got := shown(t, c.line); !slices.Equal(got, c.want) {
+				t.Errorf("%q: %q, want %q", c.line, got, c.want)
+			}
+		})
+	}
+}
+
+// What it costs when this fails: a script that one of its readings cannot parse is taken as read.
+func TestCommandsRefusesAnEscapedScriptEitherReadingCannotParse(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, line, why string }{
+		{"with the carriage returns kept", `bash -c $'cat <<E\r\nx\nE'`, `unclosed here-document "E\r"`},
+		{"with them removed", `bash -c $'echo >\r'`, "must be followed by a word"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			cmds, err := bash.Commands(c.line, bash.Limits{})
+			if cmds != nil || !errors.Is(err, bash.ErrUnparsed) || !strings.Contains(err.Error(), c.why) {
+				t.Errorf("%q: %+v, %v, want ErrUnparsed: %s", c.line, cmds, err, c.why)
+			}
+		})
+	}
+}
+
+// What it costs when this fails: scripts that are each read twice, one inside the other, take work
+// that doubles with each depth and that Limits does not hold.
+func TestCommandsHoldsBothReadingsOfNestedScriptsToTheLimits(t *testing.T) {
+	t.Parallel()
+	const depth = 5
+	nested := func(first string) string {
+		s := "git push #" + strings.Repeat("x", 2000)
+		for range depth {
+			s = first + "bash -c " + ansi(s)
+		}
+		return s
+	}
+	once := nested(":; ")
+	if cmds, err := bash.Commands(once, bash.Limits{Depth: depth, Bytes: len(once)}); err != nil || len(cmds) != depth+1 {
+		t.Errorf("read once at each depth: %d commands, %v, want %d", len(cmds), err, depth+1)
+	}
+	twice := nested(":\r; ")
+	cmds, err := bash.Commands(twice, bash.Limits{Depth: depth, Bytes: len(twice)})
+	if cmds != nil || !errors.Is(err, bash.ErrUnparsed) || !strings.Contains(err.Error(), "together too long") {
+		t.Errorf("read twice at each depth: %d commands, %v, want the Limits to stop it", len(cmds), err)
+	}
+}
