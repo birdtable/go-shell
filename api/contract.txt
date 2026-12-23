@@ -2,6 +2,9 @@ shell	TestDotDotAfterALinkIsReadAsSystemPathSays	all	A ".." after a link is read
 shell	TestLocalSystemIsTheSystemOfTheProcess	all	LocalSystem is SystemWindows on Windows and SystemUnix on every other system.
 shell	TestProgramDialectIsTheDialectOfAShellsName	all	ProgramDialect gives a shell's Dialect by its name in any case, with or without .exe, on each System, ErrNoDialect for a shell there is none for, and 0 and nil for a name that is no shell known here.
 shell	TestQuoteCmdIsReadBackByCmdExe	windows	A line Quote writes for Cmd, run by cmd.exe itself, gives a native program the argv that was quoted.
+shell	TestQuoteCmdLineUnderPlainSlashC	windows	Under plain cmd /d /c a line that starts with a double quote can fail to start the program, and an & in the name starts a second command.
+shell	TestQuoteCmdStartsAProgramCmdWouldCut	windows	A line Quote writes for Cmd starts a program in a folder whose name cmd would cut or read as its own, in a batch file, at a prompt and under cmd /d /s /c.
+shell	TestQuoteCmdStartsAProgramUnderEveryCharacter	windows	A line Quote or QuoteInFile writes for Cmd starts a program named with each character a file name may hold and Quote does not refuse, in a batch file, at a prompt and under cmd /d /s /c.
 shell	TestQuoteInFileIsReadBackByABatchFile	windows	A line QuoteInFile writes for Cmd, in a batch file run by cmd with code page 65001, gives a native program the argv that was quoted.
 shell	TestQuoteInFileIsReadBackBySh	darwin,linux	A line QuoteInFile writes for POSIX, in a file run by sh, gives a program the argv that was quoted.
 shell	TestQuoteInFileNeedsItsCodePageInABatchFile	windows	In a batch file run by cmd under code page 932 or 936 an argument outside ASCII of a QuoteInFile line can run a second command, and under 437 é arrives changed.
@@ -13,6 +16,7 @@ shell	TestQuoteMSYSLineGivesAProgramTheArgvInGitBash	windows	A line Quote writes
 shell	TestQuoteMSYSRefusesEveryRuneOfTheBestFitTable	all	Quote refuses in MSYS every rune that Windows best-fit turns into a quote, a backslash, a space or a tab, with ErrBestFit, and POSIX quotes the same word.
 shell	TestQuoteMSYSRefusesWhatPOSIXRefuses	all	Quote in MSYS refuses what POSIX refuses, with the same error, and passes what POSIX passes but a best-fit rune.
 shell	TestQuotePowerShellGivesAProgramTheArgv	windows	A line Quote writes for PowerShell, run by Windows PowerShell 5.1, gives a native program the argv that was quoted.
+shell	TestQuoteRefusesAQuoteInCmdsProgramName	all	Quote and QuoteInFile refuse in Cmd a first word that holds a double quote, with ErrCmdChar, and pass one in a later word.
 shell	TestQuoteRefusesEveryControlAndFormatRune	all	Quote refuses every control and format rune but NUL, LF and CR, which keep their own errors, in all three dialects, with ErrControl.
 shell	TestQuoteRefusesEveryRuneOfTheBestFitTable	all	Quote refuses in Cmd and PowerShell every rune that Windows best-fit turns into a quote, a backslash, a space or a tab, with ErrBestFit, and POSIX passes it.
 shell	TestQuoteWindowsIsOneLineForBothShells	all	Quote in Windows writes one line for a path holding ; & or |, a plain word bare and any other in double quotes with nothing escaped, and never joins two commands.
