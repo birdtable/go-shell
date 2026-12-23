@@ -280,6 +280,8 @@ func TestCommandsRefusesACommentRightAfterAQuotedPartOrASubstitution(t *testing.
 		{"after $((…))", "x=$($((1))" + hidden},
 		{"after a joined line", "x=$(''\\\n" + hidden},
 		{"in a subshell", "(''" + hidden},
+		{"after a joined line after $x", "x=$($x\\\n" + hidden},
+		{"after a joined line after $#", "x=$($#\\\n" + hidden},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

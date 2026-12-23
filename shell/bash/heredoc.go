@@ -75,8 +75,11 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, error) {
 	})
 	for _, at := range hashes {
 		// Bash takes a # that follows a word with no blank as more of the word.
-		if ends[uint(len(joinedBefore(s.text, int(at))))] {
-			err = fmt.Errorf("%w: a # right after a quoted part or a substitution is read as a comment; write a blank before the #, or quote it", ErrUnparsed)
+		// The parser may put the end of a part among the joined lines that follow it.
+		for end := len(joinedBefore(s.text, int(at))); end <= int(at); end++ {
+			if ends[uint(end)] {
+				err = fmt.Errorf("%w: a # right after a quoted part or a substitution is read as a comment; write a blank before the #, or quote it", ErrUnparsed)
+			}
 		}
 	}
 	// Bash reads them in the order of their words, which the walk does not keep.
@@ -84,10 +87,15 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, error) {
 	return docs, err
 }
 
-// joinedBefore is text up to at, without the backslashes and newlines that stand right before it.
+// joinedBefore is text up to at, without the backslashes and newlines that join its last line to
+// what stands at at. A backslash that another one escapes joins nothing.
 func joinedBefore(text string, at int) string {
 	before := text[:at]
 	for strings.HasSuffix(before, "\\\n") {
+		line := before[:len(before)-1]
+		if (len(line)-len(strings.TrimRight(line, `\`)))%2 == 0 {
+			break
+		}
 		before = before[:len(before)-len("\\\n")]
 	}
 	return before
