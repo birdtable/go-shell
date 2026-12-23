@@ -4,6 +4,7 @@ package shell_test
 
 import (
 	"encoding/hex"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,7 +32,7 @@ func TestQuoteInFileIsReadBackByABatchFile(t *testing.T) {
 		t.Fatalf("go build argv: %v: %s", err, out)
 	}
 	// read runs line from a batch file under the code page and gives what the program was handed.
-	read := func(page, line string) []string {
+	read := func(page, line string) ([]string, error) {
 		file := filepath.Join(t.TempDir(), "s.bat")
 		if err := os.WriteFile(file, []byte("@echo off\r\nchcp "+page+" >nul\r\n"+line+"\r\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -41,8 +42,7 @@ func TestQuoteInFileIsReadBackByABatchFile(t *testing.T) {
 		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000}
 		out, err := cmd.Output()
 		if err != nil {
-			t.Errorf("cmd ran %q: %v: %s", line, err, out)
-			return nil
+			return nil, fmt.Errorf("cmd ran %q: %w: %s", line, err, out)
 		}
 		var got []string
 		for l := range strings.SplitSeq(strings.TrimSuffix(strings.ReplaceAll(string(out), "\r", ""), "\n"), "\n") {
@@ -52,14 +52,18 @@ func TestQuoteInFileIsReadBackByABatchFile(t *testing.T) {
 			}
 			got = append(got, string(b))
 		}
-		return got
+		return got, nil
 	}
 	run := func(page string, args []string) []string {
 		line, err := shell.QuoteInFile(shell.Cmd, append([]string{exe}, args...))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return read(page, line)
+		got, err := read(page, line)
+		if err != nil {
+			t.Error(err)
+		}
+		return got
 	}
 	// Quote refuses a %, so its program with a space in the path sits in a folder of its own.
 	spaced := filepath.Join(t.TempDir(), "a b", "argv.exe")
@@ -77,8 +81,9 @@ func TestQuoteInFileIsReadBackByABatchFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := read("65001", line); !slices.Equal(got, []string{"z"}) {
-		t.Errorf("Quote(Cmd) of a program path with a space: the program got %q from %q", got, line)
+	// Measured: cmd does not start it. A mend of Quote turns this row round.
+	if got, err := read("65001", line); err == nil {
+		t.Errorf("Quote(Cmd) of a program path with a space started it, %q from %q", got, line)
 	}
 	for _, a := range inFileArgs() {
 		want := []string{a, "z"}

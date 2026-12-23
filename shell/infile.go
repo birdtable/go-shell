@@ -17,8 +17,9 @@ import (
 //
 // In Cmd it is a line of a batch file, read with delayed expansion off, that starts a native program: % is written
 // %% and ! stands as it is. Three lines are not covered: one behind call, which cmd expands twice; the body of a for;
-// and one whose program is a .cmd or .bat file. cmd reads a batch file in the console's code page, so a character
-// outside ASCII arrives as written only where the file is UTF-8 and the code page is 65001 when cmd reads the line.
+// and one whose program is a .cmd or .bat file. cmd reads a batch file in the console's code page: a character outside
+// ASCII in a UTF-8 file arrives as written where the code page is 65001 when cmd reads the line, and under code page
+// 437 é arrived as two other characters.
 func QuoteInFile(d Dialect, argv []string) (string, error) {
 	if d != Cmd && d != POSIX {
 		return "", fmt.Errorf("%w: QuoteInFile has two, cmd and posix", ErrDialect)
