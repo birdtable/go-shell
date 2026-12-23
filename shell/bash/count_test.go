@@ -1,0 +1,158 @@
+package bash_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/birdtable/go-shell/shell/bash"
+)
+
+// message is a commit whose message is body, given by a here-document in a substitution.
+func message(body string) string {
+	return `git commit -m "$(cat <<'EOF'` + "\n" + body + "\nEOF\n)\""
+}
+
+// committed is what message(body) reads as.
+func committed(body string) []string {
+	return []string{"git|commit|-m|$(cat <<'EOF'\n" + body + "\nEOF\n)", "cat"}
+}
+
+// substituted is a script whose substitution holds a here-document of body, followed by after.
+func substituted(body, after string) string {
+	return "x=$(cat <<'E'\n" + body + "\nE\n)\n" + after
+}
+
+// What it costs when this fails: a command runs that the caller's guard never sees.
+func TestCommandsRefusesASubstitutionWhoseEndACountPutsElsewhere(t *testing.T) {
+	t.Parallel()
+	const echo = "\necho RAN"
+	const after = "echo \"x=<$x>\"\n"
+	for _, c := range []struct{ name, line string }{
+		{"a ) alone", substituted("1) zz"+echo, after)},
+		{"a case pattern", substituted("case z in z) ;; esac"+echo, after)},
+		{"an unquoted end word", "x=$(cat <<E\n1) zz\necho RAN\nE\n)\n"},
+		{"the substitution in quotes", "x=\"$(cat <<'E'\n1) zz\necho RAN\nE\n)\"\n"},
+		{"a process substitution", "cat <(cat <<'E'\n1) zz\necho RAN\nE\n)\n"},
+		{"a ( after the )", substituted("1) zz ("+echo, after)},
+		{"a ( in quotes", substituted("'(' zz )"+echo, after)},
+		{"a ( after a backslash", substituted(`\( zz )`+echo, after)},
+		{"a quote after the )", "x=\"$(cat <<'E'\n1) \" ; echo RAN ; : \"\necho RAN\nE\n)\"\n"},
+		{"a quote closed in a later comment", substituted("it's zz", ": ' ) ; echo RAN #'\n")},
+		{"closed on the opening line", "x=$(cat <<E)\necho RAN\nE\n"},
+		{"a process substitution closed on the line", "cat <(cat <<E)\necho RAN\nE\n"},
+		{"a word's substitution closed on the line", "echo $(cat <<E)\necho RAN\nE\n"},
+		{"in quotes, closed on the line", "x=\"$(cat <<E)\"\necho RAN\nE\n"},
+		{"closed on the line, then a letter", "x=$(cat <<E)E\necho RAN\nE\n"},
+		{"a quoted end word, closed on the line", "x=$(cat <<'E')\necho RAN\nE\n"},
+		{"a subshell around it", "(x=$(cat <<'E'\n( zz\nE\n)\necho RAN)\n"},
+		{"a later case pattern", substituted("( zz", "case a in a)\necho RAN\n;; esac\n")},
+		{"a later here-document", substituted("( zz", "cat <<'F'\n)\necho RAN\nF\n")},
+		{"a later expansion", substituted("( zz", ": ${y%)}\necho RAN\n")},
+		{"a stray ) later", substituted("( zz", "echo RAN )\n")},
+		{"a later comment with a quote", substituted("it's zz", "# ' ) ; echo RAN\n")},
+		{"a later string with a quote", substituted("it's zz", ": \"' ) ; echo RAN #\"\n")},
+		{"a later quoted double quote", substituted(`say "zz`, `: '" ) ; echo RAN #'`+"\n")},
+		{"a quote closed in a later document", substituted("it's zz", "cat <<'F'\n' ) ; echo RAN\nF\n")},
+		{"a quote closed in a later document's comment", "x=\"$(cat <<'E'\nit's zz\nE\n)\"\n# ' )\" ; echo RAN\n"},
+		{"a backquote closed later", substituted("a ` zz", "# ` ) ; echo RAN\n")},
+		{"a quote, then a quoted )", message("it's done") + " && echo 'a)'"},
+		{"more further readings than are made", strings.Repeat(message("it's")+" && ", 39) + message("it's")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			refused(t, c.line)
+		})
+	}
+}
+
+// What it costs when this fails: an ordinary command is refused, or one of its commands is not given.
+func TestCommandsReadsASubstitutionThatEndsWhereItIsRead(t *testing.T) {
+	t.Parallel()
+	const echo = "\necho RAN"
+	const after = "echo \"x=<$x>\"\n"
+	plain := []string{"cat", "echo|x=<$x>"}
+	for _, c := range []struct {
+		name, line string
+		want       []string
+	}{
+		{"balanced parentheses", substituted("(b) zz"+echo, after), plain},
+		{"a ) in single quotes", substituted("zz ')' zz"+echo, after), plain},
+		{"a ) in double quotes", substituted(`zz ")" zz`+echo, after), plain},
+		{"a ) after a quote left open", substituted("it's 1) zz"+echo, after), plain},
+		{"a ) after a backslash", substituted(`zz \) zz`+echo, after), plain},
+		{"a ) in a comment", substituted("zz # ) zz"+echo, after), plain},
+		{"a ( in a comment", substituted("# ( zz )"+echo, after), plain},
+		{"parentheses over two lines", substituted("(a\nb) zz"+echo, after), plain},
+		{"an apostrophe", substituted("it's zz"+echo, after), plain},
+		{"an apostrophe in a quoted substitution", "x=\"$(cat <<'E'\nit's zz\necho RAN\nE\n)\"\n" + after, plain},
+		{"a double quote left open", substituted(`say "zz`+echo, after), plain},
+		{"a ( left open", substituted("( zz"+echo, after), plain},
+		{"balanced, the substitution in quotes", "x=\"$(cat <<'E'\n(b) zz\necho RAN\nE\n)\"\n" + after, plain},
+		{"a later document after a quoted substitution", "x=\"$(cat <<'E'\n( zz\nE\n)\"\ncat <<'F'\n)\"\necho RAN\nF\n", []string{"cat", "cat"}},
+		{"a later single-quoted )", substituted("( zz", ": ' ) ; echo RAN '\n"), []string{"cat", ":| ) ; echo RAN "}},
+		{"a later double-quoted )", substituted("( zz", `: " ) ; echo RAN "`+"\n"), []string{"cat", ":| ) ; echo RAN "}},
+		{"a later comment", substituted("( zz", "# ) ; echo RAN\n"), []string{"cat"}},
+		{"a command before and after", "echo BEFORE\n" + substituted("it's zz", "echo AFTER\n"), []string{"echo|BEFORE", "cat", "echo|AFTER"}},
+		{"commands on the same line", "echo BEFORE; x=$(cat <<'E'\nit's zz\nE\n); echo AFTER\n", []string{"echo|BEFORE", "cat", "echo|AFTER"}},
+		{"a backquote left open", substituted("a ` zz", "echo AFTER\n"), []string{"cat", "echo|AFTER"}},
+		{"a ) in backquotes", substituted("zz `)` zz"+echo, ""), []string{"cat"}},
+		{"an expansion left open", substituted("${ zz", "echo AFTER\n"), []string{"cat", "echo|AFTER"}},
+		{"a ) in a $'…' string", substituted(`$'a\' ) zz'`+echo, ""), []string{"cat"}},
+		{"a message with parentheses", message("fix (a) and (b)"), committed("fix (a) and (b)")},
+		{"a message with an apostrophe", message("it's done"), committed("it's done")},
+		{"a message with a quoted word", message(`the "new" one`), committed(`the "new" one`)},
+		{"a message with a list", message("a list (a)\n(b) too"), committed("a list (a)\n(b) too")},
+		{"two messages", message("one") + " && " + message("two"), slices.Concat(committed("one"), committed("two"))},
+		{"two messages with an apostrophe each", message("it's done") + " && " + message("that's all"),
+			slices.Concat(committed("it's done"), committed("that's all"))},
+		{"two with parentheses too", message("it's (a) done") + "\n" + message("that's (b) all"),
+			slices.Concat(committed("it's (a) done"), committed("that's (b) all"))},
+		{"three with an apostrophe each", message("it's one") + " && " + message("it's two") + " && " + message("it's three"),
+			slices.Concat(committed("it's one"), committed("it's two"), committed("it's three"))},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got := read(t, c.line, bash.Limits{}); !slices.Equal(got, c.want) {
+				t.Errorf("%q:\n got %q\nwant %q", c.line, got, c.want)
+			}
+		})
+	}
+}
+
+// What it costs when this fails: the body a shell is given holds another command than the one read.
+func TestCommandsRefusesASubstitutionThatABodyChanges(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, line string }{
+		{"a tab before an inner end word", "cat <<-E\n$(cat <<X\n\tX\necho RAN\n: <<X\nX\n)\nE\n"},
+		{"a joined line before an inner end word", "cat <<E\n$(cat <<'X'\na\\\nX\n: '\nX\necho RAN\n# '\n)\nE\n"},
+		{"a joined word", "cat <<E\n$(echo 'pu\\\nsh')\nE\n"},
+		{"a joined word in backquotes", "cat <<E\n`echo 'pu\\\nsh'`\nE\n"},
+		{"a joined word in an expansion", "cat <<E\n${x:-'pu\\\nsh'}\nE\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			refused(t, c.line)
+		})
+	}
+}
+
+// What it costs when this fails: a body with an ordinary substitution in it is refused.
+func TestCommandsReadsASubstitutionInABody(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, line string
+		want       []string
+	}{
+		{"on one line", "cat <<E\n$(date)\n`make`\nE\n", []string{"cat", "date", "make"}},
+		{"over two lines", "cat <<E\n$(date\nmake)\nE\n", []string{"cat", "date", "make"}},
+		{"over two lines under <<-", "cat <<-E\n\t$(date\nmake)\n\tE\n", []string{"cat", "date", "make"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got := read(t, c.line, bash.Limits{}); !slices.Equal(got, c.want) {
+				t.Errorf("%q: got %q, want %q", c.line, got, c.want)
+			}
+		})
+	}
+}

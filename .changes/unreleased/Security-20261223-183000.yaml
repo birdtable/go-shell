@@ -1,0 +1,3 @@
+kind: Security
+body: "shell/bash: `Commands` reads a here-document in `$(…)`, `<(…)` or `>(…)` only where the substitution is closed after the document's lines, and by the `)` a count of parentheses finds too, or where it finds none; a `)` the count finds later is read a second time. In the body of a here-document with an unquoted end word, a substitution that holds a joined line or, under `<<-`, a leading tab is `ErrUnparsed`."
+time: 2026-12-23T18:11:00Z
