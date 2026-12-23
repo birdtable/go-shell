@@ -26,10 +26,11 @@ func TestDotDotAfterALinkIsReadAsSystemPathSays(t *testing.T) {
 	}
 	// A junction on Windows: a symbolic link needs a right an account may not have.
 	windows := filepath.Separator == '\\'
-	bash, native, msysCat, physical := "bash", "there", "there", "there"
+	// native is what a program reads that opens the path, and drive what Git Bash's cat reads for C:/...
+	bash, native, drive, physical, asWritten := "bash", "there", "there", "there", "only"
 	if windows {
 		bash = filepath.Join(os.Getenv("ProgramFiles"), "Git", "bin", "bash.exe")
-		native, msysCat, physical = "here", "unmeasured", "unmeasured"
+		native, drive, physical, asWritten = "here", "here", "here", "none"
 		out, err := exec.CommandContext(t.Context(), "cmd", "/c", "mklink", "/J", filepath.FromSlash(root+"/here/link"), filepath.FromSlash(root+"/there/deep")).CombinedOutput()
 		if err != nil {
 			t.Fatalf("mklink: %v: %s", err, out)
@@ -52,14 +53,14 @@ func TestDotDotAfterALinkIsReadAsSystemPathSays(t *testing.T) {
 	rows := []struct{ line, want string }{
 		{"cd " + quoted(root+"/here/link/..") + " && cat marker", "here"},
 		{"cd -P " + quoted(root+"/here/link/..") + " && cat marker", physical},
-		{"cat " + quoted(path), msysCat},
-		{"cd " + quoted(root+"/here") + " && cat link/../marker", msysCat},
-		// No folder is where the text says, so bash takes the word as written.
-		{"cd " + quoted(root+"/here/link/../only") + " && cat marker", "only"},
+		{"cat " + quoted(path), drive},
+		{"cd " + quoted(root+"/here") + " && cat link/../marker", "there"},
+		// No folder is where the text says: bash takes the word as written, and Git Bash's fails.
+		{"cd " + quoted(root+"/here/link/../only") + " 2>/dev/null && cat marker || echo none", asWritten},
 	}
 	if windows {
 		// The same path as Git Bash writes it itself, /c/...
-		rows = append(rows, struct{ line, want string }{"cat " + quoted("/"+strings.ToLower(root[:1])+path[2:]), msysCat})
+		rows = append(rows, struct{ line, want string }{"cat " + quoted("/"+strings.ToLower(root[:1])+path[2:]), "there"})
 	}
 	for _, c := range rows {
 		out, err := exec.CommandContext(t.Context(), bash, "--noprofile", "--norc", "-c", c.line).CombinedOutput()

@@ -1,4 +1,4 @@
-shell	TestDotDotAfterALinkIsReadAsSystemPathSays	all	A ".." after a link is read from the text by a program that opens the path on Windows and by bash's cd, and behind the link by a program on every other system and by cd -P there.
+shell	TestDotDotAfterALinkIsReadAsSystemPathSays	all	A ".." after a link is read by a native program, by bash's cd and by cd -P, and on Windows by Git Bash's cat, as SystemPath's doc says.
 shell	TestLocalSystemIsTheSystemOfTheProcess	all	LocalSystem is SystemWindows on Windows and SystemUnix on every other system.
 shell	TestProgramDialectIsTheDialectOfAShellsName	all	ProgramDialect gives a shell's Dialect by its name in any case, with or without .exe, on each System, ErrNoDialect for a shell there is none for, and 0 and nil for a name that is no shell known here.
 shell	TestQuoteCmdIsReadBackByCmdExe	windows	A line Quote writes for Cmd, run by cmd.exe itself, gives a native program the argv that was quoted.
