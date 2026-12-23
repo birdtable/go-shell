@@ -22,8 +22,10 @@ import (
 // changed: under 932, 936, 949 and 950 cmd took a caret as half of the character before it, and under 437 é arrived as
 // two other characters. A line of ASCII alone needs no code page.
 //
-// The first word is the program's name. In Cmd one with a space, =, a comma, a semicolon, a / or any character outside
-// ASCII, or with a leading : or @, is in plain double quotes.
+// The first word is the program's name. In Cmd one with a space, =, a comma, a semicolon, a /, a +, a [, a ] or any
+// character outside ASCII, or with a leading : or @, is in plain double quotes. Such a line, handed to cmd as a command
+// and not read from the file, is run by cmd /d /s /c "line", never by plain cmd /c, which can take the outer quotes off:
+// the program may not start, and an & in its name starts a second command.
 //
 // The line is read with delayed expansion off and starts a native program: % is written %% and ! stands as it is. Three
 // lines are not covered: one behind call, which cmd expands twice; the body of a for; and one whose program is a .cmd or

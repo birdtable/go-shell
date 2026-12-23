@@ -48,6 +48,9 @@ func TestQuoteLines(t *testing.T) {
 		{"cmd program with metacharacters", shell.Cmd, []string{`C:\a&b^(c)\x.exe`}, `C:\a^&b^^^(c^)\x.exe`},
 		{"cmd program with a space and a metacharacter", shell.Cmd, []string{`C:\a & b\x.exe`}, `"C:\a & b\x.exe"`},
 		{"cmd program outside ASCII", shell.Cmd, []string{`C:\é\x.exe`}, `"C:\é\x.exe"`},
+		{"cmd program with a plus", shell.Cmd, []string{`ver+x.exe`}, `"ver+x.exe"`},
+		{"cmd program with an opening bracket", shell.Cmd, []string{`ver[x.exe`}, `"ver[x.exe"`},
+		{"cmd program with a closing bracket", shell.Cmd, []string{`ver]x.exe`}, `"ver]x.exe"`},
 		{"empty argv", shell.POSIX, nil, ""},
 	}
 	for _, c := range cases {

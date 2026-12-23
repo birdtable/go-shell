@@ -2,7 +2,9 @@ shell	TestDotDotAfterALinkIsReadAsSystemPathSays	all	A ".." after a link is read
 shell	TestLocalSystemIsTheSystemOfTheProcess	all	LocalSystem is SystemWindows on Windows and SystemUnix on every other system.
 shell	TestProgramDialectIsTheDialectOfAShellsName	all	ProgramDialect gives a shell's Dialect by its name in any case, with or without .exe, on each System, ErrNoDialect for a shell there is none for, and 0 and nil for a name that is no shell known here.
 shell	TestQuoteCmdIsReadBackByCmdExe	windows	A line Quote writes for Cmd, run by cmd.exe itself, gives a native program the argv that was quoted.
-shell	TestQuoteCmdStartsAProgramCmdWouldCut	windows	A line Quote writes for Cmd starts a program in a folder whose name cmd would cut or read as its own, in a batch file and under cmd /d /s /c.
+shell	TestQuoteCmdLineUnderPlainSlashC	windows	Under plain cmd /d /c a line that starts with a double quote can fail to start the program, and an & in the name starts a second command.
+shell	TestQuoteCmdStartsAProgramCmdWouldCut	windows	A line Quote writes for Cmd starts a program in a folder whose name cmd would cut or read as its own, in a batch file, at a prompt and under cmd /d /s /c.
+shell	TestQuoteCmdStartsAProgramUnderEveryCharacter	windows	A line Quote or QuoteInFile writes for Cmd starts a program named with each character a file name may hold and Quote does not refuse, in a batch file, at a prompt and under cmd /d /s /c.
 shell	TestQuoteInFileIsReadBackByABatchFile	windows	A line QuoteInFile writes for Cmd, in a batch file run by cmd with code page 65001, gives a native program the argv that was quoted.
 shell	TestQuoteInFileIsReadBackBySh	darwin,linux	A line QuoteInFile writes for POSIX, in a file run by sh, gives a program the argv that was quoted.
 shell	TestQuoteInFileNeedsItsCodePageInABatchFile	windows	In a batch file run by cmd under code page 932 or 936 an argument outside ASCII of a QuoteInFile line can run a second command, and under 437 é arrives changed.

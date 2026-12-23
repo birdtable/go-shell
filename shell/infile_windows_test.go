@@ -107,10 +107,10 @@ func TestQuoteCmdStartsAProgramCmdWouldCut(t *testing.T) {
 		if got, err := readFromBatch(t, "", "65001", line); err != nil || !slices.Equal(got, []string{"c d"}) {
 			t.Errorf("Quote(Cmd) of a program in a folder %q in a batch file: %q, %v from %q", name, got, err, line)
 		}
-		cmd := exec.CommandContext(t.Context(), "cmd.exe")
-		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `cmd.exe /d /s /c "` + line + `"`}
-		if out, err := cmd.Output(); err != nil || strings.TrimSpace(string(out)) != hex.EncodeToString([]byte("c d")) {
-			t.Errorf("Quote(Cmd) of a program in a folder %q under /d /s /c: %q, %v from %q", name, out, err, line)
+		for way, run := range map[string]cmdRun{"at a prompt": atAPrompt, "under /d /s /c": underSlashS} {
+			if out, err := run(t, "", line); !slices.Equal(handed(out), []string{"c d"}) {
+				t.Errorf("Quote(Cmd) of a program in a folder %q %s: %q, %v from %q", name, way, out, err, line)
+			}
 		}
 	}
 }
