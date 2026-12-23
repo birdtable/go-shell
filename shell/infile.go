@@ -62,18 +62,10 @@ func refuseInFile(d Dialect, a string, first bool) error {
 	return nil
 }
 
-// wordInFile is word, as a script file needs it. In a batch file % is doubled. A first word that cmd would cut at a
-// space, =, a comma, a semicolon or a / (a relative a/b.exe ran a), or read as a label or @, is in plain quotes: the
-// carets of an argument's quotes keep cmd from seeing a quoted region, and it has to see one to find the program. So is
-// one with any character outside ASCII: cmd cut a bare name at U+00A0, U+202F and U+2007 too.
+// wordInFile is word, as a script file needs it: in a batch file % is doubled.
 func wordInFile(d Dialect, a string, first bool) string {
 	if d == POSIX {
 		return word(d, a, first)
 	}
-	if first && (strings.ContainsAny(a, " =,;/") || strings.HasPrefix(a, ":") || strings.HasPrefix(a, "@") || strings.ContainsFunc(a, outsideASCII)) {
-		return `"` + strings.ReplaceAll(a, "%", "%%") + `"`
-	}
 	return strings.ReplaceAll(word(d, a, first), "%", "%%")
 }
-
-func outsideASCII(r rune) bool { return r > unicode.MaxASCII }

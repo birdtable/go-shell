@@ -38,6 +38,13 @@ func TestQuoteLines(t *testing.T) {
 		{"cmd space", shell.Cmd, []string{"echo", "a b", ""}, `echo ^"a b^" ^"^"`},
 		{"cmd quote and backslashes", shell.Cmd, []string{"x", `a\"b`, `a b\`}, `x ^"a\\\^"b^" ^"a b\\^"`},
 		{"cmd metacharacters", shell.Cmd, []string{"x", "a&b|c<d>e(f)g^h"}, "x a^&b^|c^<d^>e^(f^)g^^h"},
+		{"cmd program with a space", shell.Cmd, []string{`C:\a b\x.exe`, "c d"}, `"C:\a b\x.exe" ^"c d^"`},
+		{"cmd program cmd would cut", shell.Cmd, []string{`a/b=c,d;e.exe`, "a=b"}, `"a/b=c,d;e.exe" a=b`},
+		{"cmd program read as a label", shell.Cmd, []string{":x"}, `":x"`},
+		{"cmd program read as an at", shell.Cmd, []string{"@x"}, `"@x"`},
+		{"cmd program with metacharacters", shell.Cmd, []string{`C:\a&b^(c)\x.exe`}, `C:\a^&b^^^(c^)\x.exe`},
+		{"cmd program with a space and a metacharacter", shell.Cmd, []string{`C:\a & b\x.exe`}, `"C:\a & b\x.exe"`},
+		{"cmd program outside ASCII", shell.Cmd, []string{`C:\é\x.exe`}, `"C:\é\x.exe"`},
 		{"empty argv", shell.POSIX, nil, ""},
 	}
 	for _, c := range cases {
@@ -164,4 +171,16 @@ func TestQuoteCmdLeavesNoBareMetacharacter(t *testing.T) {
 // cmdSafe is nasty without what cmd refuses.
 func cmdSafe() []string {
 	return slices.DeleteFunc(nasty(), func(a string) bool { return strings.ContainsAny(a, "%!") })
+}
+
+func TestQuoteRefusesAQuoteInCmdsProgramName(t *testing.T) {
+	t.Parallel()
+	for name, quote := range map[string]func(shell.Dialect, []string) (string, error){"Quote": shell.Quote, "QuoteInFile": shell.QuoteInFile} {
+		if _, err := quote(shell.Cmd, []string{`a"b`, "x"}); !errors.Is(err, shell.ErrCmdChar) {
+			t.Errorf("%s: a double quote in the first word: %v, want ErrCmdChar", name, err)
+		}
+		if _, err := quote(shell.Cmd, []string{"x", `a"b`}); err != nil {
+			t.Errorf("%s: a double quote in a later word: %v", name, err)
+		}
+	}
 }

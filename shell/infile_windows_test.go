@@ -64,17 +64,6 @@ func TestQuoteInFileNeedsItsCodePageInABatchFile(t *testing.T) {
 func TestQuoteInFileStartsTheProgramFromABatchFile(t *testing.T) {
 	t.Parallel()
 	_, program := argvInAFolderCmdNeedsQuotesFor(t)
-	// Quote refuses a %, so its program with a space in the path sits in a folder of its own.
-	spaced := filepath.Join(t.TempDir(), "a b", "argv.exe")
-	putProgram(t, spaced, program)
-	line, err := shell.Quote(shell.Cmd, []string{spaced, "z"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Measured: cmd does not start it. A mend of Quote turns this row round.
-	if got, err := readFromBatch(t, "", "65001", line); err == nil {
-		t.Errorf("Quote(Cmd) of a program path with a space started it, %q from %q", got, line)
-	}
 	// cmd cuts a program's name at =, a comma, a semicolon, U+00A0 and U+202F too, so each takes the plain quotes with no space beside it.
 	for _, name := range []string{"a=b", "a,b", "a;b", "a\u00a0b", "a\u202fb"} {
 		other := filepath.Join(t.TempDir(), name, "argv.exe")
@@ -98,6 +87,30 @@ func TestQuoteInFileStartsTheProgramFromABatchFile(t *testing.T) {
 		}
 		if got, err := readFromBatch(t, base, "65001", line); err != nil || !slices.Equal(got, []string{"z"}) {
 			t.Errorf("a program named %q: %q, %v from %q, want [\"z\"]", name, got, err, line)
+		}
+	}
+}
+
+// What it costs when this fails: a line Quote writes for Cmd does not start the program, or gives it another argv.
+func TestQuoteCmdStartsAProgramCmdWouldCut(t *testing.T) {
+	t.Parallel()
+	_, program := argvInAFolderCmdNeedsQuotesFor(t)
+	// Quote refuses a %, so each program sits in a folder of its own. A program path with a space and each of these,
+	// or one of these alone: a later word with a space beside it.
+	for _, name := range []string{"a b", "a=b", "a&b", "a^b", "(a)", "a & (b^c)"} {
+		other := filepath.Join(t.TempDir(), name, "argv.exe")
+		putProgram(t, other, program)
+		line, err := shell.Quote(shell.Cmd, []string{other, "c d"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := readFromBatch(t, "", "65001", line); err != nil || !slices.Equal(got, []string{"c d"}) {
+			t.Errorf("Quote(Cmd) of a program in a folder %q in a batch file: %q, %v from %q", name, got, err, line)
+		}
+		cmd := exec.CommandContext(t.Context(), "cmd.exe")
+		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `cmd.exe /d /s /c "` + line + `"`}
+		if out, err := cmd.Output(); err != nil || strings.TrimSpace(string(out)) != hex.EncodeToString([]byte("c d")) {
+			t.Errorf("Quote(Cmd) of a program in a folder %q under /d /s /c: %q, %v from %q", name, out, err, line)
 		}
 	}
 }

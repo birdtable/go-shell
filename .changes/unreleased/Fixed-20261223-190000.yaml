@@ -1,0 +1,3 @@
+kind: Fixed
+body: shell's Quote for cmd writes a program name with a space, =, a comma, a semicolon, a / or a character outside ASCII, or a leading : or @, in plain double quotes, so cmd starts that program; a double quote in the program name is refused.
+time: 2026-12-23T19:00:00Z
