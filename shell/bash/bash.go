@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"math"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -82,6 +83,8 @@ type span struct{ start, end int }
 type script struct {
 	text     string
 	expanded []span
+	// notBash is true for one that a shell other than Bash may read, which need not know $'…'.
+	notBash bool
 }
 
 // holds says whether n, read from s, holds any of what the shell around s expands.
@@ -106,6 +109,8 @@ func (w word) whole() word {
 
 // reader holds what one call of Commands has left to spend and has found.
 type reader struct {
+	// docs is how many here-documents the readings so far hold.
+	docs   int
 	depth  int
 	budget int
 	out    []Command
@@ -137,8 +142,8 @@ type reader struct {
 // function's call is on the call alone, not on the commands of the function's body
 // (f() { git push; }; GIT_DIR=x f), so a guard reads the Prefixes of every command of the line.
 //
-// The script of sh, bash, zsh, dash, ksh, rbash, ash or mksh
-// (or busybox sh) with -c, the words of eval, and the action of trap, are read as Bash in turn, and
+// The script of sh, bash, zsh, dash, ksh, ksh93, rbash, ash or mksh
+// (or sh of busybox, under any name that starts so, as busybox64u) with -c, the words of eval, and the action of trap, are read as Bash in turn, and
 // their commands take the place of that command. Where a word that names what reads the script is not
 // literal, the shell's or eval's or trap's, or busybox's or its applet's, as in $x/bash -c ls, the
 // command is given as its own words too, and no command of the script is literal.
@@ -158,6 +163,34 @@ type reader struct {
 // loop around the command is not followed. When its delimiter is not quoted the shell expands the
 // body first, and a word that holds an expansion is not literal. Any other shell is given as its own
 // words.
+//
+// A carriage return is an ordinary byte of its word, as Bash on Linux and macOS has it: a line end
+// does not take it, and it is no blank. Git for Windows' Bash drops each one it reads, at a line's end,
+// inside a line, in quotes and in a here-document's delimiter (measured with 2.56.1). So a line, or a
+// script in it, that holds one gives the commands of both readings, those that keep it first, and a
+// guard reads them all: one equal in every field is given once, so a caller must not count the commands
+// or take the last as the line's last. It is ErrUnparsed when either reading is, so a script file whose
+// lines end in CR LF can be, one with an if and then for instance.
+//
+// A script's carriage return counts where the line writes it as an escape too, as in bash -c $'a\r' or
+// env -S's \r, at every depth. Scripts read both ways inside one another can double the work at each
+// depth, and Limits holds it: the line is ErrUnparsed. A carriage return that only a program would make,
+// as printf's \r does, is not read.
+//
+// $'…' is decoded as Bash decodes it, \cX among its escapes, and an escape that gives a NUL ends it.
+// A line is ErrUnparsed on these escapes, which Bash's release or the locale decides: \u or \U with a
+// digit, \c?, \c\\, \c at the end, and \c before a byte 0x01 or one of 0x80 or above. $"…" is
+// ErrUnparsed: it may be translated, and the line does not show to what. $'…' is ErrUnparsed too in a
+// script for any shell but bash and rbash, which may not know it, and in what eval or trap reads there.
+//
+// So is a text, the line or a script in it, that holds a $, one or more backslashes and a newline in a
+// row, or a comment that ends in a backslash, or a carriage return both at a line end and elsewhere.
+// A carriage return that ends the text counts as one elsewhere only where a reading holds a
+// here-document.
+// So is a here-document whose end word is not one plain or quoted string. Commands looks in the text
+// for the lines of each, from the line after the one that opens it to the first line that is the end
+// word, and is ErrUnparsed where the parser starts or ends the document elsewhere, or where it is in
+// backquotes. So is one in a substitution with a line that starts with its end word and goes on to a ).
 //
 // A line it cannot read is ErrUnparsed, and no command is returned with it.
 func Commands(line string, l Limits) ([]Command, error) {
@@ -189,18 +222,94 @@ func (r *reader) spend(n int) error {
 	return nil
 }
 
-// read adds the commands of s, which is depth scripts inside the line.
+// cutDollarText is a $ that a backslash and a newline cut from what follows it, with the backslashes
+// that backquotes take one off.
+var cutDollarText = regexp.MustCompile(`\$\\+\n`)
+
+// cutDollar is the error of a text in which a backslash and a newline follow a $. Bash takes the two
+// out before it reads on, so what the $ begins is not what stands there. It is read by the text
+// alone, with carriage returns out, so that both readings of a text that holds them are covered.
+func cutDollar(text string) error {
+	if cutDollarText.MatchString(strings.ReplaceAll(text, "\r", "")) {
+		return fmt.Errorf("%w: a backslash and a newline cut what follows a $", ErrUnparsed)
+	}
+	return nil
+}
+
+var errMixedCR = fmt.Errorf("%w: a carriage return stands both at a line end and elsewhere", ErrUnparsed)
+
+// mixedCR says whether text holds a carriage return before a line end and another one elsewhere.
+func mixedCR(text string) bool {
+	return strings.Contains(text, "\r\n") && strings.Contains(strings.ReplaceAll(text, "\r\n", ""), "\r")
+}
+
+// read adds the commands of s, which is depth scripts inside the line: for one that holds a carriage
+// return, those with each kept and then those with each removed.
 func (r *reader) read(s script, depth int) error {
+	if err := cutDollar(s.text); err != nil {
+		return err
+	}
+	if !strings.Contains(s.text, "\r") {
+		return r.walk(s, s.text, 0, depth)
+	}
+	// A shell that drops a carriage return before a line end and keeps any other one runs what neither
+	// reading gives, so a text that holds one of each is not read. One that ends the text is left out of
+	// the count, as it changes only the last word, which the two readings give both ways, but not where a
+	// reading holds a here-document: there it can decide which line ends one.
+	if mixedCR(strings.TrimSuffix(s.text, "\r")) {
+		return errMixedCR
+	}
+	in, err := standIn(s.text)
+	if err != nil {
+		return err
+	}
+	from, docs := len(r.out), r.docs
+	if err := r.walk(s, strings.ReplaceAll(s.text, "\r", string([]byte{in})), in, depth); err != nil {
+		return err
+	}
+	mid := len(r.out)
+	removed := withoutCR(s)
+	if err := r.walk(removed, removed.text, 0, depth); err != nil {
+		return err
+	}
+	if r.docs > docs && mixedCR(s.text) {
+		return errMixedCR
+	}
+	r.out = once(r.out, from, mid)
+	return nil
+}
+
+// parse is the syntax of s, for walk, which has parsed and in from its caller. It is ErrUnparsed where the
+// parser may read otherwise than Bash does. docs is how many here-documents it holds.
+func (s script) parse(parsed string, in byte) (*syntax.File, int, error) {
+	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash), syntax.KeepComments(true)).Parse(strings.NewReader(parsed), "")
+	if err != nil {
+		if in != 0 {
+			err = restoreError(err, in)
+		}
+		return nil, 0, fmt.Errorf("%w: %w", ErrUnparsed, err)
+	}
+	if in != 0 {
+		restore(file, in)
+	}
+	docs, err := s.unsure(file)
+	return file, docs, err
+}
+
+// walk adds the commands of s. parsed is what the parser is given, byte for byte as long as s.text,
+// and in, unless it is 0, the byte that stands there for a carriage return.
+func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 	if depth > r.depth {
 		return fmt.Errorf("%w: its scripts are nested more than %d deep", ErrUnparsed, r.depth)
 	}
 	if err := r.spend(len(s.text)); err != nil {
 		return err
 	}
-	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(s.text), "")
+	file, docs, err := s.parse(parsed, in)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrUnparsed, err)
+		return err
 	}
+	r.docs += docs
 	// timed are the calls that follow the shell's own time word, each with that word and its -p.
 	timed := map[syntax.Command][]word{}
 	// fed are the heredocs and here-strings that commands read.
@@ -222,6 +331,8 @@ func (r *reader) read(s script, depth int) error {
 				}
 				timed[n.Stmt.Cmd] = w
 			}
+		case *syntax.DblQuoted, *syntax.SglQuoted:
+			err = s.refuses(n)
 		case *syntax.CallExpr:
 			err = r.call(s, n, timed[n], fed[n], depth)
 		case *syntax.DeclClause:
@@ -230,6 +341,22 @@ func (r *reader) read(s script, depth int) error {
 		return err == nil
 	})
 	return err
+}
+
+// refuses is the error of a part of s whose text the line does not give: a $"…" anywhere, and a $'…'
+// where its shell may not be Bash.
+func (s script) refuses(n syntax.Node) error {
+	switch q := n.(type) {
+	case *syntax.DblQuoted:
+		if q.Dollar {
+			return fmt.Errorf("%w: the line does not show what $\"…\" is translated to", ErrUnparsed)
+		}
+	case *syntax.SglQuoted:
+		if q.Dollar && s.notBash {
+			return fmt.Errorf("%w: a shell that is not Bash may not read $'…' as Bash does", ErrUnparsed)
+		}
+	}
+	return nil
 }
 
 // call adds what one simple command of s runs.
@@ -281,13 +408,25 @@ func (r *reader) call(s script, c *syntax.CallExpr, timed []word, fed *syntax.Re
 		r.outer = append(outer, own...)
 	}
 	if scripted {
+		inner.notBash = notBash(words, s.notBash)
 		return r.run(words, inner, !named(words), depth)
 	}
 	inner, err = feed(s, fed)
 	if err != nil {
 		return err
 	}
+	inner.notBash = notBash(words, s.notBash)
 	return r.run(words, inner, may || !named(words), depth)
+}
+
+// notBash says whether what words hands a script to may be a shell other than Bash: any shell but
+// bash and rbash, and for eval and trap the one they are in, around.
+func notBash(words []word, around bool) bool {
+	if _, ok := shellArgs(words); !ok {
+		return around
+	}
+	name := knownAs(words[0].text)
+	return name != "bash" && name != "rbash"
 }
 
 // run adds what the shell words reads from inner. When it only may read it, or a word that names what
@@ -312,7 +451,7 @@ func (r *reader) run(words []word, inner script, may bool, depth int) error {
 // named says whether the words that name what reads a script are literal: the first, and behind
 // busybox the applet.
 func named(words []word) bool {
-	return words[0].literal && (knownAs(words[0].text) != "busybox" || words[1].literal)
+	return words[0].literal && (!busybox(knownAs(words[0].text)) || words[1].literal)
 }
 
 // add adds the command words, whose own entries are own, behind those of the script it is in.
@@ -377,13 +516,15 @@ func joined(words []word) script {
 	return script{text: b.String(), expanded: expanded}
 }
 
+func busybox(name string) bool { return strings.HasPrefix(name, "busybox") }
+
 // shellArgs are the arguments of the shell words runs, if it runs one.
 func shellArgs(words []word) ([]word, bool) {
-	switch knownAs(words[0].text) {
-	case "sh", "bash", "zsh", "dash", "ksh", "rbash", "ash", "mksh":
+	switch name := knownAs(words[0].text); name {
+	case "sh", "bash", "zsh", "dash", "ksh", "ksh93", "rbash", "ash", "mksh":
 		return words[1:], true
-	case "busybox":
-		if len(words) > 1 {
+	default:
+		if busybox(name) && len(words) > 1 {
 			switch knownAs(words[1].text) {
 			case "sh", "ash", "bash":
 				return words[2:], true

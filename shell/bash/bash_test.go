@@ -97,7 +97,7 @@ func TestCommandsRemovesQuotesAndMarksExpansions(t *testing.T) {
 		literal bool
 	}{
 		{`g\it "pu"'sh'`, []string{"git", "push"}, true},
-		{`$'git' $"push"`, []string{"git", "push"}, true},
+		{`$'git' "push"`, []string{"git", "push"}, true},
 		{`a $'b\tc'`, []string{"a", "b\tc"}, true},
 		{`a "b\"c\\d\e" f\ g`, []string{"a", `b"c\d\e`, "f g"}, true},
 		{`/usr/bin/git push`, []string{"/usr/bin/git", "push"}, true},

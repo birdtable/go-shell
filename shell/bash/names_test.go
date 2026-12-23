@@ -63,7 +63,7 @@ func TestCommandsKnowsAWrapperByItsProgramName(t *testing.T) {
 // What it costs when this fails: a shell is read as a plain command.
 func TestCommandsKnowsAShellByItsProgramName(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"sh", "bash", "zsh", "dash", "ksh", "rbash", "ash", "mksh"} {
+	for _, name := range []string{"sh", "bash", "zsh", "dash", "ksh", "ksh93", "rbash", "ash", "mksh"} {
 		for _, w := range ways(name) {
 			reads(t, w[0]+" -c 'git push'", push)
 		}
@@ -99,18 +99,53 @@ func TestCommandsLeavesANameItDoesNotKnow(t *testing.T) {
 	reads(t, "builtin eval 'git push'", push, "W:builtin")
 }
 
+// What it costs when this fails: a wrapper behind a quoted path with a CR LF in it is given another
+// path than Bash runs. The line is the input c05b4179b802cdd3 of the fuzz target below.
+func TestCommandsKeepsCRLFInAWrappersQuotedPath(t *testing.T) {
+	t.Parallel()
+	readsBoth(t, "\r\n", "/")
+}
+
+// readsBoth reads git push behind a quoted Sudo.EXE in dir: once, or for a dir with a carriage
+// return once with each kept and then once with each removed.
+func readsBoth(t *testing.T, dir, sep string) {
+	t.Helper()
+	line := "'" + dir + sep + "Sudo.EXE' git push"
+	want := []string{"W:" + dir + sep + "Sudo.EXE " + push}
+	if strings.Contains(dir, "\r") {
+		want = append(want, "W:"+strings.ReplaceAll(dir, "\r", "")+sep+"Sudo.EXE "+push)
+	}
+	if got := shown(t, line); !slices.Equal(got, want) {
+		t.Errorf("%q: %q, want %q", line, got, want)
+	}
+	cmds, err := bash.Commands(line, bash.Limits{})
+	if err != nil {
+		t.Fatalf("%q: %v", line, err)
+	}
+	// No answer holds a control byte that the line does not.
+	for _, c := range cmds {
+		answer := strings.Join(c.Words, "") + strings.Join(entries(c.Prefixes), "")
+		for b := range byte(' ') {
+			if strings.IndexByte(answer, b) >= 0 && strings.IndexByte(line, b) < 0 {
+				t.Errorf("%q: the answer %q holds the byte %#x", line, answer, b)
+			}
+		}
+	}
+}
+
 // What it costs when this fails: a wrapper behind some path is read as a plain command.
 func FuzzCommandsKnowsAWrapperBehindAnyPath(f *testing.F) {
 	f.Add(`C:\Program Files\Git\usr\bin`)
 	f.Add("//host/share")
 	f.Add("")
+	f.Add("\r\n")
 	f.Fuzz(func(t *testing.T, dir string) {
 		// A NUL and a ' would end the quoted word, and a line that is not UTF-8 is not parsed.
 		if strings.ContainsAny(dir, "'\x00") || !utf8.ValidString(dir) || len(dir) > 1000 {
 			return
 		}
 		for _, sep := range []string{"/", `\`} {
-			reads(t, "'"+dir+sep+"Sudo.EXE' git push", push, "W:"+dir+sep+"Sudo.EXE")
+			readsBoth(t, dir, sep)
 		}
 	})
 }

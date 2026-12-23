@@ -185,3 +185,31 @@ func FuzzSystemPath(f *testing.F) {
 		}
 	})
 }
+
+// What it costs when this fails: a guard joins an absolute path to a folder, or reads a relative one as absolute.
+func TestRelativeIsWhetherThePathIsReadFromTheFolder(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		path          string
+		unix, windows bool
+	}{
+		{"", false, false},
+		{"x", true, true}, {"sub/d", true, true}, {".", true, true}, {"..", true, true}, {`a\b`, true, true},
+		{"/", false, false}, {"/c/x", false, false}, {"//host/share", false, false},
+		{`\x`, true, false}, {`\\host\share`, true, false},
+		{`C:\x`, true, false}, {"C:/x", true, false}, {"c:x", true, false}, {"C:", true, false},
+		{"é:/x", true, true}, {"1:x", true, true},
+	} {
+		if got := shell.Relative(shell.SystemUnix, c.path); got != c.unix {
+			t.Errorf("Relative on SystemUnix of %q = %t", c.path, got)
+		}
+		if got := shell.Relative(shell.SystemWindows, c.path); got != c.windows {
+			t.Errorf("Relative on SystemWindows of %q = %t", c.path, got)
+		}
+		for _, s := range []shell.System{0, 3} {
+			if shell.Relative(s, c.path) {
+				t.Errorf("Relative of no system of %q", c.path)
+			}
+		}
+	}
+}

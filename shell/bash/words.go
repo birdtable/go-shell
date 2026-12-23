@@ -110,6 +110,12 @@ func (s *scan) take(c byte) {
 
 // quoted is the text a quoted part stands for, one that holds no expansion.
 func quoted(p syntax.WordPart) (string, error) {
+	if q, ok := p.(*syntax.SglQuoted); ok {
+		if !q.Dollar {
+			return q.Value, nil
+		}
+		return ansi(q.Value)
+	}
 	// A new Config each time: Literal writes to the one it is given.
 	text, err := expand.Literal(&expand.Config{}, &syntax.Word{Parts: []syntax.WordPart{p}})
 	if err != nil {

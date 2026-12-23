@@ -822,6 +822,14 @@ linters:
       - path: ^shell/(cmd|msys|powershell|windows)_windows_test\.go$
         linters: [gosec]
         text: "G204:"
+      # cli.process.1: shell's test of a ".." after a link asks bash, and on Windows makes a junction with cmd.
+      - path: ^shell/dotdot_test\.go$
+        linters: [depguard]
+        text: "cli\\.process\\.1:"
+      # supply.scans.3, G204, G702: that test starts bash and cmd with lines made of its own temporary folder.
+      - path: ^shell/dotdot_test\.go$
+        linters: [gosec]
+        text: "G(204|702):"
       # cli.process.1: internal/hookfiles' hook test starts sh on a copy of a file in hooks/, against a
       # stand-in hatch, to see what it runs and refuses.
       - path: ^internal/hookfiles/run_other_test\.go$

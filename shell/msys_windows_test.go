@@ -182,3 +182,50 @@ func TestQuoteMSYSLineGivesAProgramTheArgvInGitBash(t *testing.T) {
 		}
 	}
 }
+
+// What it costs when this fails: Git for Windows' Bash no longer drops a carriage return it reads, as
+// shell/bash's Commands says it does and reads for.
+func TestGitBashDropsTheCarriageReturnsItReads(t *testing.T) {
+	t.Parallel()
+	git := msysBashes()[0].bash
+	// git stands in for the program: it prints each word it is given.
+	const stand = "git() { printf '[%s]' git \"$@\"; }\n"
+	for _, c := range []struct{ name, line, prints string }{
+		{"in a word", "git pu\rsh", "[git][push]"},
+		{"between words", "git a \r b", "[git][a][b]"},
+		{"at each line end", "git a\r\ngit b\r\n", "[git][a][git][b]"},
+		{"after a backslash at a line end", "git a \\\r\nb", "[git][a][b]"},
+		{"in single quotes", "git 'a\rb'", "[git][ab]"},
+		{"in other quotes", "git \"a\r\nb\" $'c\rd'", "[git][a\nb][cd]"},
+		{
+			"in a here-document's delimiter and not at its end",
+			"while read -r w; do git \"$w\"; done <<E\r\nx\nE\ngit after\n", "[git][x][git][after]",
+		},
+		{
+			"at a here-document's end and not in its delimiter",
+			"while read -r w; do git \"$w\"; done <<E\nx\nE\r\ngit after\n", "[git][x][git][after]",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			script := filepath.Join(dir, "line.sh")
+			if err := os.WriteFile(script, []byte(stand+c.line+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// The three ways a line reaches Bash: as an argument, on standard input and as a file.
+			for way, args := range map[string][]string{"-c": {"-c", stand + c.line}, "standard input": nil, "a file": {"line.sh"}} {
+				cmd := exec.CommandContext(t.Context(), git, append([]string{"--noprofile", "--norc"}, args...)...)
+				cmd.Dir = dir
+				if args == nil {
+					cmd.Stdin = strings.NewReader(stand + c.line + "\n")
+				}
+				var out, errOut bytes.Buffer
+				cmd.Stdout, cmd.Stderr = &out, &errOut
+				if err := cmd.Run(); err != nil || out.String() != c.prints {
+					t.Errorf("Git Bash by %s on %q: %q, %v, %s, want %q", way, c.line, out.String(), err, errOut.String(), c.prints)
+				}
+			}
+		})
+	}
+}
