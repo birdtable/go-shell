@@ -282,9 +282,19 @@ tasks:
   # ci is what CI's checks job runs on Linux for every pull request, and daily on Windows, in place of
   # the push tier's old members: the release tier's members but test, which is CI's test job, vuln, the
   # daily govulncheck job, and secrets-staged, which reads staged files and has none there.
+  # verify first and alone, in ci and in release: go mod verify reads the module zips that the other members'
+  # go commands may still be downloading into the module cache, and Windows refuses to open a file another
+  # process holds.
   ci:
     desc: the release tier's checks that CI's checks job runs, beside its test jobs
-    deps: [fmt, vet, lint, gate-vet, gate-lint, layers, workflows, taskfile, build, api, secrets, verify, licenses, notice-check, size, changelog]
+    cmds:
+      - task: verify
+      - task: ci-members
+
+  ci-members:
+    internal: true
+    desc: ci's members after verify, together
+    deps: [fmt, vet, lint, gate-vet, gate-lint, layers, workflows, taskfile, build, api, secrets, licenses, notice-check, size, changelog]
 
   # tag-checks is what .github/workflows/release-tier.yml runs at a commit to be tagged, after it finds
   # the pull request's green run at that tree: it runs no test.
@@ -299,6 +309,7 @@ tasks:
       - cmd: '{{.BUDGET}} release start $$'
         silent: true
         timeout: 1m
+      - task: verify
       - task: release-members
       - cmd: '{{.BUDGET}} release end $$'
         silent: true
@@ -306,7 +317,7 @@ tasks:
 
   release-members:
     internal: true
-    deps: [fmt, vet, lint, gate-vet, gate-lint, layers, workflows, secrets-staged, taskfile, build, api, test, secrets, vuln, verify, licenses, notice-check, size, changelog]
+    deps: [fmt, vet, lint, gate-vet, gate-lint, layers, workflows, secrets-staged, taskfile, build, api, test, secrets, vuln, licenses, notice-check, size, changelog]
 
   # The jobs birdtable/ci tools/callers moved out of the workflows, each run by go-lib's extra-checks.
   ci-checks:

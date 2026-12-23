@@ -33,21 +33,31 @@ var ErrUnplaced = errors.New("shell: path not placed")
 // in a dot or a space, which Windows drops, and a character no Windows name holds: *, ?, <, >, |, " and
 // the controls, NUL to 31.
 //
+// A Windows device name, such as nul in /c/a/nul, is placed as written. A program that opens it may get the
+// device, an error or a folder of that name. A guard that cannot read the folder it was given holds the command
+// and does not pass it. Two placed answers that differ may name one folder: letter case, 8.3 short names, links,
+// and a ".." that is kept as written. A guard compares folders by the disk, not by this text.
+//
+// A ".." after a link is read two ways. A program that opens the answer reads it on SystemWindows from the text,
+// so link/.. is the folder that holds link; on SystemUnix the system follows the link first, so link/.. is the
+// folder that holds what link names. The cd of bash takes it from the text on both, unless it is cd -P or set -P
+// is on.
+//
 // The answer holds for Git for Windows as it installs: the drive prefix is a mount setting (/cygdrive in
 // Cygwin), and a mount can be put over /c. A caller that needs more asks cygpath.
 func SystemPath(s System, dir, path string) (string, error) {
 	switch {
-	case s == SystemUnix && (path == "" || dir == "" || strings.HasPrefix(path, "/")):
+	case s == SystemUnix && (dir == "" || !Relative(s, path)):
 		return path, nil
 	case s == SystemUnix:
 		return dir + "/" + path, nil
 	case s != SystemWindows:
 		return "", ErrUnplaced
 	}
-	relative := strings.IndexAny(path, `/\`) != 0 && !driveLetter(path)
+	relative := Relative(s, path)
 	from := path
 	if relative {
-		if path == "" || strings.Contains(path, `\`) {
+		if strings.Contains(path, `\`) {
 			return "", ErrUnplaced
 		}
 		from = dir
@@ -66,6 +76,20 @@ func SystemPath(s System, dir, path string) (string, error) {
 		return "", ErrUnplaced
 	}
 	return strings.TrimSuffix(rest, "/") + "/" + path, nil
+}
+
+// Relative is whether the shell on s reads path from the folder it is in: the test SystemPath makes, from the
+// text alone. On SystemUnix it is a path that does not start with /. On SystemWindows it is a path that starts
+// with neither / nor \ nor a drive letter and a colon; C:x is not one, and SystemPath does not place it. The
+// empty path is not relative, and nothing is for a System that is neither of the two.
+func Relative(s System, path string) bool {
+	switch {
+	case path == "":
+		return false
+	case s == SystemUnix:
+		return !strings.HasPrefix(path, "/")
+	}
+	return s == SystemWindows && path[0] != '/' && path[0] != '\\' && !driveLetter(path)
 }
 
 // ShellPath is the shell's path for path, a path of the system. On SystemUnix it is path as it is. On
