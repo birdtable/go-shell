@@ -70,34 +70,28 @@ func inSubstitutions(r *syntax.Redirect, around []syntax.Node) parsedDoc {
 	d := parsedDoc{r: r}
 	// quoted is set from a "…" to the next substitution in it.
 	quoted := false
-	// inner is set from what an opening may stand in without Bash reading the comments after it.
-	inner := false
 	for i, a := range around {
 		switch a := a.(type) {
 		case *syntax.DblQuoted:
 			quoted = true
 		case *syntax.ParamExp:
-			inner = true
 			d.closers += "}"
-		case *syntax.ArithmCmd:
-			inner = true
 		case *syntax.ArithmExp:
-			inner = true
 			if a.Bracket {
 				d.closers += "]"
 			}
 		case *syntax.Redirect:
 			if i+1 < len(around) && a.Hdoc != nil && around[i+1] == syntax.Node(a.Hdoc) {
-				d.nested, inner = true, true
+				d.nested = true
 			}
 		case *syntax.CmdSubst:
 			d.inside, d.backquoted = true, d.backquoted || a.Backquotes
-			d.around = append(d.around, substitution{int(a.Left.Offset()) + len("$("), int(a.Right.Offset()), quoted, inner})
-			quoted, inner = false, true
+			d.around = append(d.around, substitution{int(a.Left.Offset()) + len("$("), int(a.Right.Offset()), quoted})
+			quoted = false
 		case *syntax.ProcSubst:
 			d.inside = true
-			d.around = append(d.around, substitution{int(a.OpPos.Offset()) + len("<("), int(a.Rparen.Offset()), quoted, inner})
-			quoted, inner = false, true
+			d.around = append(d.around, substitution{int(a.OpPos.Offset()) + len("<("), int(a.Rparen.Offset()), quoted})
+			quoted = false
 		}
 	}
 	return d

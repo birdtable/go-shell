@@ -201,14 +201,12 @@ type reader struct {
 // and is ErrUnparsed where that reading fails or gives a command, but the :, that the first does not.
 // The count goes from the substitution's start towards the end of the text and
 // takes the lines of here-documents as shell text. It passes over '…', $'…', "…", a backquote pair, a
-// byte after a backslash, and, where the substitution is not in "…", a comment: here a # at its start
-// or after a blank or a newline, with each backslash and newline taken out, up to the end of the first
+// byte after a backslash, and, where the substitution is not in "…", a comment: here a # after a blank or a newline, with each backslash and newline taken out, up to the end of the first
 // line that does not end in a backslash. A "…" that holds a $(, ${ or $[ with a quote, a backslash or
 // a comment in it, or one not closed before the string's end, is not counted over, and the line is
 // ErrUnparsed, as is one whose counts or further readings would be too many.
 //
-// A substitution in ${…}, in arithmetic, in another substitution or in the body of a here-document is
-// counted both with its comments and without them.
+// A substitution with a here-document that starts with a # is ErrUnparsed, whatever the count finds.
 //
 // So is a here-document in ${…} with a } in its lines, or in $[…] with a ], and one with a $' in a
 // substitution in the body of another here-document.

@@ -14,8 +14,6 @@ type substitution struct {
 	open, shut int
 	// quoted is set for one that stands in "…".
 	quoted bool
-	// inner is set for one whose comments Bash may or may not read.
-	inner bool
 }
 
 // counts bound what the searches of one script's substitutions read, as a multiple of its length.
@@ -78,26 +76,26 @@ func (c *counter) check(s substitution, from int) error {
 		return nil
 	}
 	c.done[s.open] = true
-	// The count of one that is inner is made with its comments and without them.
-	readings := []bool{s.quoted}
-	if s.inner && !s.quoted {
-		readings = append(readings, true)
+	rest := c.text[s.open:]
+	for strings.HasPrefix(rest, "\\\n") {
+		rest = rest[len("\\\n"):]
 	}
-	for _, deaf := range readings {
-		at, ok := closing(c.text, s.open, deaf)
-		read := len(c.text) - s.open
-		if ok && at >= 0 {
-			read = at - s.open
-		}
-		if c.left -= read; c.left < 0 {
-			return fmt.Errorf("%w: its substitutions with here-documents take too long to check", ErrUnparsed)
-		}
-		if !ok || (at >= 0 && at < s.shut) {
-			return fmt.Errorf("%w: a substitution with a here-document may not end where it is read to", ErrUnparsed)
-		}
-		if at > s.shut && (c.later == nil || s.open < c.later.open) {
-			c.later = &overrun{s, at}
-		}
+	if strings.HasPrefix(rest, "#") {
+		return fmt.Errorf("%w: a substitution with a here-document opens with a #", ErrUnparsed)
+	}
+	at, ok := closing(c.text, s.open, s.quoted)
+	read := len(c.text) - s.open
+	if ok && at >= 0 {
+		read = at - s.open
+	}
+	if c.left -= read; c.left < 0 {
+		return fmt.Errorf("%w: its substitutions with here-documents take too long to check", ErrUnparsed)
+	}
+	if !ok || (at >= 0 && at < s.shut) {
+		return fmt.Errorf("%w: a substitution with a here-document may not end where it is read to", ErrUnparsed)
+	}
+	if at > s.shut && (c.later == nil || s.open < c.later.open) {
+		c.later = &overrun{s, at}
 	}
 	return nil
 }
@@ -149,7 +147,7 @@ func (r *reader) again(s script, parsed string, in byte, depth int, l overrun, f
 // closing is where the ) stands that closes a substitution opened just before byte i of t, by a count
 // of parentheses that passes over quoted text, a byte after a backslash and comments; -1 where there
 // is none. ok is false where the count meets a "…" it does not read.
-func closing(t string, i int, deaf bool) (at int, ok bool) {
+func closing(t string, i int, quoted bool) (at int, ok bool) {
 	depth := 0
 	// prev is the byte before, with each backslash and newline taken out: a # starts a comment only
 	// after a blank or a newline.
@@ -177,7 +175,7 @@ func closing(t string, i int, deaf bool) (at int, ok bool) {
 			if i, ok = quotedEnd(t, i+1); !ok {
 				return 0, false
 			}
-		case c == '#' && !deaf && blank(prev):
+		case c == '#' && !quoted && blank(prev):
 			i = commentEnd(t, i) - 1
 		case c == '(':
 			depth++

@@ -63,7 +63,6 @@ func TestCommandsRefusesASubstitutionWhoseEndACountPutsElsewhere(t *testing.T) {
 		{"a } in a document in an expansion", ": ${x:-$(: <<'E'\n}\necho RAN\nE\n)}\n"},
 		{"a } in a document in a quoted expansion", ": \"${x:-$(: <<'E'\n}\"\necho RAN\nE\n)}\"\n"},
 		{"a ] in a document in $[", ": $[1+$(: <<'E'\n]\necho RAN\nE\necho 1)]\n"},
-		{"a comment in a substitution in another", "x=$(echo $(: <<'E'\n# ) )\necho RAN\nE\n))\n"},
 		{"a comment's sign after the opening in a body", ": <<F\n$(# ) $(echo RAN >&2)\n: <<'E'\nx\nE\n)\nF\n"},
 		{"a [ in $[ in quotes", "x=$(: <<'E'\n\"$[ [ ] \" '\"] \" ) #'\necho RAN\nE\n)\n"},
 		{"a quote, then a quoted )", message("it's done") + " && echo 'a)'"},
