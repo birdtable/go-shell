@@ -92,8 +92,8 @@ func TestQuoteInFileIsReadBackByABatchFile(t *testing.T) {
 			t.Errorf("code page 65001: the program got %q, want %q", got, want)
 		}
 	}
-	// cmd cuts a program's name at =, a comma and a semicolon too, so each takes the plain quotes with no space beside it.
-	for _, name := range []string{"a=b", "a,b", "a;b"} {
+	// cmd cuts a program's name at =, a comma, a semicolon, U+00A0 and U+202F too, so each takes the plain quotes with no space beside it.
+	for _, name := range []string{"a=b", "a,b", "a;b", "a\u00a0b", "a\u202fb"} {
 		other := filepath.Join(t.TempDir(), name, "argv.exe")
 		if err := os.Mkdir(filepath.Dir(other), 0o700); err != nil {
 			t.Fatal(err)

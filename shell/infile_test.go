@@ -27,6 +27,7 @@ func TestQuoteInFileWritesOneLineOfAScript(t *testing.T) {
 		{shell.Cmd, []string{`C:\a=b\x.exe`, "z"}, `"C:\a=b\x.exe" z`},
 		{shell.Cmd, []string{`C:\a,b\x.exe`, "z"}, `"C:\a,b\x.exe" z`},
 		{shell.Cmd, []string{`C:\a;b\x.exe`, "z"}, `"C:\a;b\x.exe" z`},
+		{shell.Cmd, []string{"C:\\a\u00a0b\\x.exe", "z"}, "\"C:\\a\u00a0b\\x.exe\" z"},
 		{shell.Cmd, []string{":x", "z"}, `":x" z`},
 		{shell.Cmd, []string{"@x", "z"}, `"@x" z`},
 		{shell.POSIX, []string{"printf", "%s", "a b", "a\u200bb"}, "printf %s 'a b' 'a\u200bb'"},
@@ -56,6 +57,12 @@ func TestQuoteInFileRefuses(t *testing.T) {
 	}
 	if _, err := shell.QuoteInFile(shell.POSIX, []string{"x", "\uff02"}); err != nil {
 		t.Errorf("POSIX with a best-fit rune: %v", err)
+	}
+	if _, err := shell.QuoteInFile(shell.Cmd, []string{`a"b`, "x"}); !errors.Is(err, shell.ErrCmdChar) {
+		t.Errorf("Cmd with a double quote in the first word: %v, want ErrCmdChar", err)
+	}
+	if _, err := shell.QuoteInFile(shell.POSIX, []string{`a"b`, "x"}); err != nil {
+		t.Errorf("POSIX with a double quote in the first word: %v", err)
 	}
 	for _, d := range []shell.Dialect{0, shell.PowerShell, shell.Windows, shell.MSYS} {
 		if _, err := shell.QuoteInFile(d, []string{"x"}); !errors.Is(err, shell.ErrDialect) {

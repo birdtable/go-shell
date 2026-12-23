@@ -54,8 +54,9 @@ var (
 	ErrControl = errors.New("holds a control or invisible character")
 	// ErrNotUTF8 is an argument that is not valid UTF-8: the error names the argument and the byte offset. A shell reads such a byte as it likes, and Cmd would rewrite it to U+FFFD.
 	ErrNotUTF8 = errors.New("is not valid UTF-8")
-	// ErrCmdChar is, in Cmd, an argument that holds % or !, which cmd expands whatever the quoting.
-	ErrCmdChar = errors.New("holds a character cmd expands inside any quoting")
+	// ErrCmdChar is, in Cmd, an argument that holds % or !, which cmd expands whatever the quoting, and in QuoteInFile a
+	// first word that holds a double quote, which names no file on Windows.
+	ErrCmdChar = errors.New("holds a character a Cmd line cannot carry")
 	// ErrPowerShellArg is, in PowerShell, an argument that Windows PowerShell passes to a program wrong whatever the quoting: one that
 	// holds a double quote (the four curly ones too), is empty, is --%, or holds whitespace as Unicode defines it and ends in a backslash.
 	ErrPowerShellArg = errors.New("holds what Windows PowerShell passes to a program wrong")
