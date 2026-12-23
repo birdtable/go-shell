@@ -2,7 +2,7 @@ shell	TestDotDotAfterALinkIsReadAsSystemPathSays	all	A ".." after a link is read
 shell	TestLocalSystemIsTheSystemOfTheProcess	all	LocalSystem is SystemWindows on Windows and SystemUnix on every other system.
 shell	TestProgramDialectIsTheDialectOfAShellsName	all	ProgramDialect gives a shell's Dialect by its name in any case, with or without .exe, on each System, ErrNoDialect for a shell there is none for, and 0 and nil for a name that is no shell known here.
 shell	TestQuoteCmdIsReadBackByCmdExe	windows	A line Quote writes for Cmd, run by cmd.exe itself, gives a native program the argv that was quoted.
-shell	TestQuoteInFileIsReadBackByABatchFile	windows	A line QuoteInFile writes for Cmd, in a batch file run by cmd with code page 65001, gives a native program the argv that was quoted.
+shell	TestQuoteInFileIsReadBackByABatchFile	windows	A line QuoteInFile writes for Cmd, in a batch file run by cmd with code page 65001, gives a native program the argv that was quoted; under 932 and 936 an argument outside ASCII can run a second command.
 shell	TestQuoteInFileIsReadBackBySh	darwin,linux	A line QuoteInFile writes for POSIX, in a file run by sh, gives a program the argv that was quoted.
 shell	TestQuoteInFileRefuses	all	QuoteInFile refuses NUL, a line end, a control, invalid UTF-8, in Cmd a best-fit rune, and every Dialect but Cmd and POSIX.
 shell	TestQuoteInFileWritesOneLineOfAScript	all	QuoteInFile writes one line of a batch or sh file: % doubled in Cmd, a program path cmd would cut in quotes, invisible runes as they are.

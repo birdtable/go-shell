@@ -9,7 +9,7 @@ import (
 
 // inFileArgs are the arguments a real shell is asked to give back from a script file, both dialects.
 func inFileArgs() []string {
-	return []string{"%", "%PATH%", "%1", "%%", "!", "!PATH!", "^", "&", "|", "<>()", `a"b`, `a\`, `a b\`, "", "a b", "#x", "=x", "é 日本", "a\u200bb"}
+	return []string{"%", "%PATH%", "%1", "%%", "!", "!PATH!", "^", "&", "|", "<>()", `a"b`, `a\`, `a b\`, "", "a b", "#x", "=x", "é 日本", "a\u200bb", "ッ&echo x", "中&echo x"}
 }
 
 // What it costs when this fails: a script file runs a program with another argv, or a second command.
@@ -23,6 +23,7 @@ func TestQuoteInFileWritesOneLineOfAScript(t *testing.T) {
 		{shell.Cmd, []string{`C:\x.exe`, "%PATH%", "!"}, `C:\x.exe %%PATH%% !`},
 		{shell.Cmd, []string{`C:\a b\100%.exe`, "a b", "&"}, `"C:\a b\100%%.exe" ^"a b^" ^&`},
 		// Each of these takes the plain quotes with no space beside it: cmd would cut the name there, or read a label or @.
+		{shell.Cmd, []string{`a/argv.exe`, "z"}, `"a/argv.exe" z`},
 		{shell.Cmd, []string{`C:\a=b\x.exe`, "z"}, `"C:\a=b\x.exe" z`},
 		{shell.Cmd, []string{`C:\a,b\x.exe`, "z"}, `"C:\a,b\x.exe" z`},
 		{shell.Cmd, []string{`C:\a;b\x.exe`, "z"}, `"C:\a;b\x.exe" z`},

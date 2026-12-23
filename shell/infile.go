@@ -15,12 +15,15 @@ import (
 //
 // In POSIX the line is a line of an sh script.
 //
-// In Cmd it is a line of a batch file, read with delayed expansion off, that starts a native program: % is written
-// %% and ! stands as it is. Three lines are not covered: one behind call, which cmd expands twice; the body of a for;
-// and one whose program is a .cmd or .bat file. cmd reads a batch file in the console's code page. An argument with a
-// character outside ASCII is given back only where cmd reads the file in code page 65001 (under 437, é arrived as two
-// other characters); in any other, the line may also end a word elsewhere, so the caller sets 65001 before the line or
-// passes ASCII alone.
+// In Cmd it is a line of a batch file, and all that is said of it here holds where the file is UTF-8 and cmd reads the
+// line in code page 65001. A chcp 65001 on a line of its own before it does that; one on the same line does not count
+// on being in time. Without it, an argument with a character outside ASCII can run a second command, not only arrive
+// changed: under 932, 936, 949 and 950 cmd took a caret as half of the character before it, and under 437 é arrived as
+// two other characters. A line of ASCII alone needs no code page.
+//
+// The line is read with delayed expansion off and starts a native program: % is written %% and ! stands as it is. Three
+// lines are not covered: one behind call, which cmd expands twice; the body of a for; and one whose program is a .cmd or
+// .bat file.
 func QuoteInFile(d Dialect, argv []string) (string, error) {
 	if d != Cmd && d != POSIX {
 		return "", fmt.Errorf("%w: QuoteInFile has two, cmd and posix", ErrDialect)
@@ -54,13 +57,13 @@ func refuseInFile(d Dialect, a string) error {
 }
 
 // wordInFile is word, as a script file needs it. In a batch file % is doubled. A first word that cmd would cut at a
-// space, =, a comma or a semicolon, or read as a label or @, is in plain quotes: the carets of an argument's quotes
-// keep cmd from seeing a quoted region, and it has to see one to find the program.
+// space, =, a comma, a semicolon or a / (a relative a/b.exe ran a), or read as a label or @, is in plain quotes: the
+// carets of an argument's quotes keep cmd from seeing a quoted region, and it has to see one to find the program.
 func wordInFile(d Dialect, a string, first bool) string {
 	if d == POSIX {
 		return word(d, a, first)
 	}
-	if first && !strings.Contains(a, `"`) && (strings.ContainsAny(a, " =,;") || strings.HasPrefix(a, ":") || strings.HasPrefix(a, "@")) {
+	if first && !strings.Contains(a, `"`) && (strings.ContainsAny(a, " =,;/") || strings.HasPrefix(a, ":") || strings.HasPrefix(a, "@")) {
 		return `"` + strings.ReplaceAll(a, "%", "%%") + `"`
 	}
 	return strings.ReplaceAll(word(d, a, first), "%", "%%")
