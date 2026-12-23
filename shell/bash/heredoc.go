@@ -28,6 +28,10 @@ type parsedDoc struct {
 	inside, backquoted bool
 	// around are the substitutions it is in.
 	around []substitution
+	// closers are the bytes that close the ${…} and $[…] it is in.
+	closers string
+	// nested is set for one in a substitution in the body of another here-document.
+	nested bool
 }
 
 // hereDocs is the here-documents of file in the order of their words, or the error of a comment in it
@@ -64,14 +68,28 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, error) {
 // inSubstitutions is r with what the nodes around it say of it.
 func inSubstitutions(r *syntax.Redirect, around []syntax.Node) parsedDoc {
 	d := parsedDoc{r: r}
-	for _, a := range around {
+	// quoted is set from a "…" to the next substitution in it.
+	quoted := false
+	for i, a := range around {
 		switch a := a.(type) {
+		case *syntax.DblQuoted:
+			quoted = true
+		case *syntax.ParamExp:
+			d.closers += "}"
+		case *syntax.ArithmExp:
+			if a.Bracket {
+				d.closers += "]"
+			}
+		case *syntax.Redirect:
+			d.nested = d.nested || (i+1 < len(around) && a.Hdoc != nil && around[i+1] == syntax.Node(a.Hdoc))
 		case *syntax.CmdSubst:
 			d.inside, d.backquoted = true, d.backquoted || a.Backquotes
-			d.around = append(d.around, substitution{int(a.Left.Offset()) + len("$("), int(a.Right.Offset())})
+			d.around = append(d.around, substitution{int(a.Left.Offset()) + len("$("), int(a.Right.Offset()), quoted})
+			quoted = false
 		case *syntax.ProcSubst:
 			d.inside = true
-			d.around = append(d.around, substitution{int(a.OpPos.Offset()) + len("<("), int(a.Rparen.Offset())})
+			d.around = append(d.around, substitution{int(a.OpPos.Offset()) + len("<("), int(a.Rparen.Offset()), quoted})
+			quoted = false
 		}
 	}
 	return d
@@ -107,7 +125,7 @@ func (s script) ends(docs []parsedDoc) (*overrun, error) {
 			return nil, fmt.Errorf("%w: a here-document may not end where it is read to", ErrUnparsed)
 		}
 		after[line] = min(to+1, len(s.text))
-		if err := count.document(doc, from, !quoted); err != nil {
+		if err := count.document(doc, from, s.text[from:to], !quoted); err != nil {
 			return nil, err
 		}
 	}

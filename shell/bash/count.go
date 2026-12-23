@@ -10,7 +10,11 @@ import (
 )
 
 // substitution is a $(…), <(…) or >(…) of a script: the byte after its opening, and its ).
-type substitution struct{ open, shut int }
+type substitution struct {
+	open, shut int
+	// quoted is set for one that stands in "…".
+	quoted bool
+}
 
 // counts bound what the searches of one script's substitutions read, as a multiple of its length.
 const counts = 16
@@ -40,9 +44,16 @@ func newCounter(text string) *counter {
 	return &counter{text: text, left: counts * len(text), done: map[int]bool{}}
 }
 
-// document is the error of the substitutions around doc, whose lines start at from, and, where
-// expands, of those in its body.
-func (c *counter) document(doc parsedDoc, from int, expands bool) error {
+// document is the error of what is around doc, whose lines are body, and, where expands, of the
+// substitutions in them.
+func (c *counter) document(doc parsedDoc, from int, body string, expands bool) error {
+	// Bash reads a substitution in a body without knowing $'…'.
+	if doc.nested && strings.Contains(body, "$'") {
+		return fmt.Errorf("%w: a here-document in a substitution in a body has a $'", ErrUnparsed)
+	}
+	if strings.ContainsAny(body, doc.closers) {
+		return fmt.Errorf("%w: a here-document may close the expansion it is in", ErrUnparsed)
+	}
 	for _, s := range doc.around {
 		if err := c.check(s, from); err != nil {
 			return err
@@ -65,7 +76,7 @@ func (c *counter) check(s substitution, from int) error {
 		return nil
 	}
 	c.done[s.open] = true
-	at, ok := closing(c.text, s.open)
+	at, ok := closing(c.text, s.open, s.quoted)
 	read := len(c.text) - s.open
 	if ok && at >= 0 {
 		read = at - s.open
@@ -129,11 +140,11 @@ func (r *reader) again(s script, parsed string, in byte, depth int, l overrun, f
 // closing is where the ) stands that closes a substitution opened just before byte i of t, by a count
 // of parentheses that passes over quoted text, a byte after a backslash and comments; -1 where there
 // is none. ok is false where the count meets a "…" it does not read.
-func closing(t string, i int) (at int, ok bool) {
+func closing(t string, i int, quoted bool) (at int, ok bool) {
 	depth := 0
 	// prev is the byte before, with each backslash and newline taken out: a # starts a comment only
 	// after a blank or a newline.
-	prev := byte('(')
+	prev := byte(' ')
 	for ; i < len(t); i++ {
 		c := t[i]
 		switch {
@@ -157,7 +168,7 @@ func closing(t string, i int) (at int, ok bool) {
 			if i, ok = quotedEnd(t, i+1); !ok {
 				return 0, false
 			}
-		case c == '#' && blank(prev):
+		case c == '#' && !quoted && blank(prev):
 			i = commentEnd(t, i) - 1
 		case c == '(':
 			depth++
@@ -184,8 +195,8 @@ func unescaped(t string, i int, q byte) int {
 	return i
 }
 
-// commentEnd is the newline that ends the comment at i, one that no backslash joins to the next line,
-// or len(t).
+// commentEnd is the newline that ends the comment at i, the first with no backslash before it, or
+// len(t).
 func commentEnd(t string, i int) int {
 	for at := i; ; at++ {
 		n := strings.IndexByte(t[at:], '\n')
@@ -193,7 +204,7 @@ func commentEnd(t string, i int) int {
 			return len(t)
 		}
 		at += n
-		if !joinsNext(t[i:at]) {
+		if !strings.HasSuffix(t[i:at], "\\") {
 			return at
 		}
 	}
@@ -213,13 +224,9 @@ func quotedEnd(t string, i int) (end int, ok bool) {
 			plain = plain && (len(open) == 0 || i >= len(t) || t[i] == '\n')
 		case c == '`':
 			i = unescaped(t, i+1, '`')
-		case c == '$' && i+1 < len(t) && (t[i+1] == '(' || t[i+1] == '{'):
+		case c == '$' && i+1 < len(t) && (t[i+1] == '(' || t[i+1] == '{' || t[i+1] == '['):
 			i++
-			if t[i] == '(' {
-				open = append(open, ')')
-			} else {
-				open = append(open, '}')
-			}
+			open = append(open, map[byte]byte{'(': ')', '{': '}', '[': ']'}[t[i]])
 		case len(open) == 0:
 		case c == '\'' || (c == '#' && blank(t[i-1])):
 			plain = false
