@@ -31,6 +31,7 @@ func TestCommandsRefusesASubstitutionWhoseEndACountPutsElsewhere(t *testing.T) {
 	const after = "echo \"x=<$x>\"\n"
 	for _, c := range []struct{ name, line string }{
 		{"a ) alone", substituted("1) zz"+echo, after)},
+		{"two counts that close a quoted substitution later at two places", "x=\"$(\ncat <<'E'\n # (\n(\nE\n)\" ; : \"a) '\"' b) \"; echo RAN >&2; : \"' #\"\n"},
 		{"a case pattern", substituted("case z in z) ;; esac"+echo, after)},
 		{"an unquoted end word", "x=$(cat <<E\n1) zz\necho RAN\nE\n)\n"},
 		{"the substitution in quotes", "x=\"$(cat <<'E'\n1) zz\necho RAN\nE\n)\"\n"},
@@ -255,6 +256,10 @@ func TestCommandsRefusesAQuotedDollarOrBackquoteInArithmeticOrASubscript(t *test
 		{"a command in quotes in ((…))", "(( '$(echo RAN >&2)' ))\n"},
 		{"the same in a for ((…))", "for (( '$(echo RAN >&2)'; 0; )); do :; done\n"},
 		{"the $ cut from the ( by the quotes in $((…))", ": $(( '$''(echo RAN >&2)' ))\n"},
+		{"in the subscript of a parameter", ": ${a[\"\\$(echo RAN >&2)\"]}\n"},
+		{"in the length of a part", "x=abc; : ${x:0:\"\\$(echo RAN >&2)\"}\n"},
+		{"in the condition of a for ((…))", "for ((;'$(echo RAN >&2)';)); do break; done\n"},
+		{"in the step of a for ((…))", "for ((i=0;i<1;i++,'$(echo RAN >&2)')); do :; done\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

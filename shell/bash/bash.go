@@ -196,9 +196,10 @@ type reader struct {
 //
 // A here-document in $(…), <(…) or >(…) is read where the substitution is closed after the document's
 // lines, and by the ) that a count of parentheses finds too, or where the count finds none. Where the
-// count closes it before that ) the line is ErrUnparsed. Where it closes it later, the line is read a
-// second time with all from the substitution's start to the count's ) taken for $(:), <(:) or >(:),
-// and is ErrUnparsed where that reading fails or gives a command, but the :, that the first does not.
+// count closes it before that ) the line is ErrUnparsed, as it is where its two counts close it later at
+// two places. Where it closes it later, at one place, the line is read a second time with all from the
+// substitution's start to the count's ) taken for $(:), <(:) or >(:), and is ErrUnparsed where that
+// reading fails or gives a command, but the :, that the first does not.
 // The count goes from the substitution's start towards the end of the text and takes the lines of
 // here-documents as shell text. It passes over '…', $'…', "…", a backquote pair, a byte after a
 // backslash, and a comment, which for a substitution in "…" or a <( or >( it does both ways, passing

@@ -110,6 +110,7 @@ func (c *counter) check(s substitution, from int) error {
 	if s.process || s.quoted {
 		readings = []bool{false, true}
 	}
+	end := -1
 	for _, deaf := range readings {
 		at, ok := closing(c.text, s.open, deaf)
 		read := len(c.text) - s.open
@@ -122,7 +123,15 @@ func (c *counter) check(s substitution, from int) error {
 		if !ok || (at >= 0 && at < s.shut) {
 			return fmt.Errorf("%w: a substitution with a here-document may not end where it is read to"+passAFile, ErrUnparsed)
 		}
-		if at > s.shut && (c.later == nil || s.open < c.later.open) {
+		if at <= s.shut {
+			continue
+		}
+		// reader.again reads from one end only.
+		if end >= 0 && at != end {
+			return fmt.Errorf("%w: a substitution with a here-document may not end where it is read to"+passAFile, ErrUnparsed)
+		}
+		end = at
+		if c.later == nil || s.open < c.later.open {
 			c.later = &overrun{s, at}
 		}
 	}

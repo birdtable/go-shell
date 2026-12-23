@@ -124,7 +124,7 @@ func arithmetic(n syntax.Node) []syntax.ArithmExpr {
 	return slices.DeleteFunc(parts, func(x syntax.ArithmExpr) bool { return x == nil })
 }
 
-var errArithmetic = fmt.Errorf("%w: arithmetic or a subscript has a quoted or escaped $ or backquote; set it in a variable in a line before", ErrUnparsed)
+var errArithmetic = fmt.Errorf("%w: arithmetic or a subscript has a quoted or escaped $ or backquote; set it in a variable in a line before, a key too: then m[\"$k\"]", ErrUnparsed)
 
 // quotesExpansion says whether x holds a $ or a backquote as text, quoted or escaped, or a
 // $'…' with an escape: Bash may take the quoting off and then run what x holds.
