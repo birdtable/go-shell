@@ -52,6 +52,9 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, error) {
 		if _, part := n.(syntax.WordPart); part {
 			ends[n.End().Offset()] = true
 		}
+		if slices.ContainsFunc(arithmetic(n), quotesExpansion) {
+			err = errArithmetic
+		}
 		switch n := n.(type) {
 		case *syntax.Comment:
 			hashes = append(hashes, n.Hash.Offset())
@@ -61,19 +64,7 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, error) {
 			}
 		case *syntax.SglQuoted:
 			if runsInQuotes(n, around) {
-				err = fmt.Errorf("%w: a '…' with a $(, ${, $[ or backquote in a quoted ${…} or in arithmetic, or a $'…' with an escape that may stand for one; write it without the single quotes, or set it in a line before", ErrUnparsed)
-			}
-		case *syntax.ArrayElem:
-			if n.Index != nil && quotesExpansion(n.Index) {
-				err = errSubscript
-			}
-		case *syntax.ParamExp:
-			if n.Index != nil && quotesExpansion(n.Index) {
-				err = errSubscript
-			}
-		case *syntax.Assign:
-			if n.Index != nil && quotesExpansion(n.Index) {
-				err = errSubscript
+				err = fmt.Errorf("%w: a '…' with a $(, ${, $[ or backquote in a quoted ${…}, or a $'…' with an escape that may stand for one; write the default without the single quotes, or set it in a line before", ErrUnparsed)
 			}
 		case *syntax.Redirect:
 			if n.Op == syntax.Hdoc || n.Op == syntax.DashHdoc {
@@ -102,10 +93,33 @@ func joinedBefore(text string, at int) string {
 	return before
 }
 
-var errSubscript = fmt.Errorf("%w: a subscript has a quoted or escaped $ or backquote; set it in a variable in a line before", ErrUnparsed)
+// arithmetic are the parts of n that Bash evaluates as arithmetic, a subscript among them.
+func arithmetic(n syntax.Node) []syntax.ArithmExpr {
+	var parts []syntax.ArithmExpr
+	switch n := n.(type) {
+	case *syntax.ArithmExp:
+		parts = []syntax.ArithmExpr{n.X}
+	case *syntax.ArithmCmd:
+		parts = []syntax.ArithmExpr{n.X}
+	case *syntax.CStyleLoop:
+		parts = []syntax.ArithmExpr{n.Init, n.Cond, n.Post}
+	case *syntax.ParamExp:
+		parts = []syntax.ArithmExpr{n.Index}
+		if n.Slice != nil {
+			parts = append(parts, n.Slice.Offset, n.Slice.Length)
+		}
+	case *syntax.ArrayElem:
+		parts = []syntax.ArithmExpr{n.Index}
+	case *syntax.Assign:
+		parts = []syntax.ArithmExpr{n.Index}
+	}
+	return slices.DeleteFunc(parts, func(x syntax.ArithmExpr) bool { return x == nil })
+}
 
-// quotesExpansion says whether the subscript x holds a $ or a backquote as text, quoted or escaped, or a
-// $'…' with an escape: Bash may take the quoting off and then run what the subscript holds.
+var errArithmetic = fmt.Errorf("%w: arithmetic or a subscript has a quoted or escaped $ or backquote; set it in a variable in a line before", ErrUnparsed)
+
+// quotesExpansion says whether x holds a $ or a backquote as text, quoted or escaped, or a
+// $'…' with an escape: Bash may take the quoting off and then run what x holds.
 func quotesExpansion(x syntax.ArithmExpr) bool {
 	found := false
 	// name is the name of the parameter last met, which is $ in $$.
@@ -137,11 +151,8 @@ func runsInQuotes(q *syntax.SglQuoted, around []syntax.Node) bool {
 	quoted, runs := false, false
 	for i, a := range around[:len(around)-1] {
 		switch a := a.(type) {
-		case *syntax.DblQuoted:
+		case *syntax.DblQuoted, *syntax.ArithmExp:
 			quoted = true
-		case *syntax.ArithmExp:
-			// Bash runs what a '…' holds here, with no ${…} around it.
-			quoted, runs = true, true
 		case *syntax.Redirect:
 			quoted = quoted || a.Hdoc != nil && around[i+1] == syntax.Node(a.Hdoc)
 		case *syntax.ParamExp:

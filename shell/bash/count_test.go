@@ -238,7 +238,7 @@ func TestCommandsRefusesACommandInSingleQuotesInAQuotedExpansion(t *testing.T) {
 	}
 }
 
-func TestCommandsRefusesASubscriptWithAQuotedDollarOrBackquote(t *testing.T) {
+func TestCommandsRefusesAQuotedDollarOrBackquoteInArithmeticOrASubscript(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ name, line string }{
 		{"a command in quotes in the subscript of an element", "a=(['$(echo RAN >&2)']=1)\n"},
@@ -251,13 +251,17 @@ func TestCommandsRefusesASubscriptWithAQuotedDollarOrBackquote(t *testing.T) {
 		{"an escaped $ in a subscript in arithmetic", ": $(( a[\"\\$(echo RAN >&2)\"] ))\n"},
 		{"the same in the offset of a part", "x=1; : ${x:a[\"\\$(echo RAN >&2)\"]}\n"},
 		{"the same in the subscript of an assignment", "a[\"\\$(echo RAN >&2)\"]=1\n"},
+		{"the same right in $((…))", ": $(( \"\\$(echo RAN >&2)\" ))\n"},
+		{"a command in quotes in ((…))", "(( '$(echo RAN >&2)' ))\n"},
+		{"the same in a for ((…))", "for (( '$(echo RAN >&2)'; 0; )); do :; done\n"},
+		{"the $ cut from the ( by the quotes in $((…))", ": $(( '$''(echo RAN >&2)' ))\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			refused(t, c.line)
 		})
 	}
-	for _, line := range []string{"a=([$i]=1 [${j}]=2 [$$]=3 [$(echo 4)]=4 ['k']=5)\n", ": ${m[$k]} ${m[\"$k\"]} $((m[$k] + 1))\n"} {
+	for _, line := range []string{"a=([$i]=1 [${j}]=2 [$$]=3 [$(echo 4)]=4 ['k']=5)\n", "(( x = $(echo 1) + ${#s} + $$ + 10#$y )); for ((i=0; i<$n; i++)); do :; done\n", ": ${m[$k]} ${m[\"$k\"]} $((m[$k] + 1))\n"} {
 		if _, err := bash.Commands(line, bash.Limits{}); err != nil {
 			t.Errorf("%q: %v", line, err)
 		}
