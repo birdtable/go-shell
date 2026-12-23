@@ -23,6 +23,9 @@ type splitter struct {
 // escapes and comments. ${NAME} is left as written and its word is not literal. What env refuses is
 // ErrUnparsed.
 func splitString(value word) ([]word, error) {
+	if err := cutDollar(value.text); err != nil {
+		return nil, err
+	}
 	p := &splitter{s: value.text, literal: value.literal}
 	for p.i < len(p.s) {
 		c := p.s[p.i]

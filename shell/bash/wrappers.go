@@ -161,9 +161,6 @@ func (r *reader) after(name string, w wrapper, words []word) (off, rest []word, 
 		if err := r.spend(len(o.value.text) + len(words) - i); err != nil {
 			return nil, nil, err
 		}
-		if err := cutDollar(o.value.text); err != nil {
-			return nil, nil, err
-		}
 		more, err := splitString(o.value)
 		if err != nil {
 			return nil, nil, err
