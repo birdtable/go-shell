@@ -180,6 +180,8 @@ type reader struct {
 // translated, and the line does not show to what. $'…' is ErrUnparsed too in a script for any shell
 // but bash and rbash, which may not know it, and in what eval or trap reads there.
 //
+// So is a text, the line or a script in it, that holds a $, a backslash and a newline in a row.
+//
 // A line it cannot read is ErrUnparsed, and no command is returned with it.
 func Commands(line string, l Limits) ([]Command, error) {
 	if l.Depth <= 0 {
@@ -210,9 +212,22 @@ func (r *reader) spend(n int) error {
 	return nil
 }
 
+// cutDollar is the error of a text in which a backslash and a newline follow a $. Bash takes the two
+// out before it reads on, so what the $ begins is not what stands there. It is read by the text
+// alone, with carriage returns out, so that both readings of a text that holds them are covered.
+func cutDollar(text string) error {
+	if strings.Contains(strings.ReplaceAll(text, "\r", ""), "$\\\n") {
+		return fmt.Errorf("%w: a backslash and a newline cut what follows a $", ErrUnparsed)
+	}
+	return nil
+}
+
 // read adds the commands of s, which is depth scripts inside the line: for one that holds a carriage
 // return, those with each kept and then those with each removed.
 func (r *reader) read(s script, depth int) error {
+	if err := cutDollar(s.text); err != nil {
+		return err
+	}
 	if !strings.Contains(s.text, "\r") {
 		return r.walk(s, s.text, 0, depth)
 	}

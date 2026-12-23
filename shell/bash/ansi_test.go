@@ -143,3 +143,31 @@ func TestCommandsDecodesADollarQuoteThatBashReads(t *testing.T) {
 		})
 	}
 }
+
+// What it costs when this fails: Bash joins a $ to what follows it across a backslash and a newline,
+// and Commands reads them apart.
+func TestCommandsRefusesADollarCutByALineContinuation(t *testing.T) {
+	t.Parallel()
+	const cut = "x $\\\n'a'"
+	for _, c := range []struct{ name, line string }{
+		{"the line itself", cut},
+		{"in single quotes", "x '$\\\n'"},
+		{"in a comment", "x # $\\\n"},
+		{"a bash -c script", "bash -c " + ansi(cut)},
+		{"an eval", "eval " + ansi(cut)},
+		{"the string of env -S", "env -S " + ansi(cut)},
+		{"with a carriage return", "x $\\\r\n'a'"},
+		{"with a carriage return in a script", "bash -c " + ansi("x $\\\r\n'a'")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			cmds, err := bash.Commands(c.line, bash.Limits{})
+			if cmds != nil || !errors.Is(err, bash.ErrUnparsed) {
+				t.Errorf("%q: %+v, %v, want ErrUnparsed", c.line, cmds, err)
+			}
+		})
+	}
+	if got := shown(t, "git \\\npush"); !slices.Equal(got, []string{"git|push"}) {
+		t.Errorf("a line continuation after a plain word: %q, want git|push", got)
+	}
+}
