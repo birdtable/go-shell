@@ -53,11 +53,8 @@ func (c *counter) document(doc parsedDoc, from int, body string, expands bool) e
 	if doc.nested && strings.Contains(body, "$'") {
 		return fmt.Errorf("%w: a here-document in a substitution in a body has a $'", ErrUnparsed)
 	}
-	if doc.expanded {
-		return fmt.Errorf("%w: a here-document is in a substitution in a ${…}", ErrUnparsed)
-	}
-	if doc.brackets && strings.Contains(body, "]") {
-		return fmt.Errorf("%w: a here-document may close the $[…] it is in", ErrUnparsed)
+	if doc.within != "" {
+		return fmt.Errorf("%w: a here-document is in a substitution in %s", ErrUnparsed, doc.within)
 	}
 	for _, s := range doc.around {
 		if err := c.check(s, from); err != nil {

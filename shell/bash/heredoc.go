@@ -28,8 +28,8 @@ type parsedDoc struct {
 	inside, backquoted bool
 	// around are the substitutions it is in.
 	around []substitution
-	// expanded is set for one in a ${…}, brackets for one in a $[…].
-	expanded, brackets bool
+	// within names what it is in that no here-document is read in, or is empty.
+	within string
 	// nested is set for one in a substitution in the body of another here-document.
 	nested bool
 }
@@ -75,10 +75,18 @@ func inSubstitutions(r *syntax.Redirect, around []syntax.Node) parsedDoc {
 		case *syntax.DblQuoted:
 			quoted = true
 		case *syntax.ParamExp:
-			d.expanded = true
+			d.within = "a ${…}"
 		case *syntax.ArithmExp:
 			if a.Bracket {
-				d.brackets = true
+				d.within = "a $[…]"
+			}
+		case *syntax.ArithmCmd:
+			d.within = "a ((…))"
+		case *syntax.CStyleLoop:
+			d.within = "a for ((…))"
+		case *syntax.Assign:
+			if i+1 < len(around) && around[i+1] == syntax.Node(a.Index) {
+				d.within = "a subscript"
 			}
 		case *syntax.Redirect:
 			if i+1 < len(around) && a.Hdoc != nil && around[i+1] == syntax.Node(a.Hdoc) {

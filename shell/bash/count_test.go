@@ -69,6 +69,12 @@ func TestCommandsRefusesASubstitutionWhoseEndACountPutsElsewhere(t *testing.T) {
 		{"a $' in a document in a quoted expansion", ": \"${y:-$(: <<'E'\n$')(\\\n #$(echo RAN >&2)$'\nE\n)}\"\n"},
 		{"a comment in a document in a process substitution", ": <(\n: <<'E'\n #)$(echo RAN >&2)\nE\n)\n"},
 		{"a $ cut by a joined line in a document", "x=$(: <<'E'\n$\\\n'a\\' ( ' ) #'\necho RAN\n)\nE\n)\n"},
+		{"a substitution in an arithmetic command", "(( $(: <<'E' # ) ))\necho RAN\nE\n) ))\n"},
+		{"a substitution in the head of a for loop", "for (( i=$(: <<'E' # ); i<0; i++ )); do :; done\necho RAN\nE\n)0; i<0; i++ )); do :; done\n"},
+		{"a substitution in a subscript", "a[$(: <<'E'\n]=1\necho RAN\nE\n)]=2\n"},
+		{"a comment in a substitution in a subscript", "a[$(: <<'E' # ]=1\necho RAN\nE\n)]=2\n"},
+		{"a substitution in $[…]", ": $[1+$(: <<'E' # ]\necho RAN\nE\necho 1)]\n"},
+		{"a substitution in a quoted $[…]", ": \"$[1+$(: <<'E' # ]\necho RAN\nE\necho 1)]\"\n"},
 		{"a quote, then a quoted )", message("it's done") + " && echo 'a)'"},
 		{"more further readings than are made", strings.Repeat(message("it's")+" && ", 39) + message("it's")},
 	} {
