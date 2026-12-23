@@ -159,6 +159,12 @@ type reader struct {
 // body first, and a word that holds an expansion is not literal. Any other shell is given as its own
 // words.
 //
+// A carriage return is an ordinary byte of its word, as Bash on Linux and macOS has it: a line end
+// does not take it, and it is no blank. Git for Windows' Bash drops each one it reads. So a line, or a
+// script in it, that holds one gives the commands of both readings, those that keep it first, and a
+// guard reads them all: one equal in every field is given once, so a caller must not count the commands
+// or take the last as the line's last. It is ErrUnparsed when either reading is.
+//
 // A line it cannot read is ErrUnparsed, and no command is returned with it.
 func Commands(line string, l Limits) ([]Command, error) {
 	if l.Depth <= 0 {
@@ -189,17 +195,47 @@ func (r *reader) spend(n int) error {
 	return nil
 }
 
-// read adds the commands of s, which is depth scripts inside the line.
+// read adds the commands of s, which is depth scripts inside the line: for one that holds a carriage
+// return, those with each kept and then those with each removed.
 func (r *reader) read(s script, depth int) error {
+	if !strings.Contains(s.text, "\r") {
+		return r.walk(s, s.text, 0, depth)
+	}
+	in, err := standIn(s.text)
+	if err != nil {
+		return err
+	}
+	from := len(r.out)
+	if err := r.walk(s, strings.ReplaceAll(s.text, "\r", string([]byte{in})), in, depth); err != nil {
+		return err
+	}
+	mid := len(r.out)
+	removed := withoutCR(s)
+	if err := r.walk(removed, removed.text, 0, depth); err != nil {
+		return err
+	}
+	r.out = once(r.out, from, mid)
+	return nil
+}
+
+// walk adds the commands of s. parsed is what the parser is given, byte for byte as long as s.text,
+// and in, unless it is 0, the byte that stands there for a carriage return.
+func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 	if depth > r.depth {
 		return fmt.Errorf("%w: its scripts are nested more than %d deep", ErrUnparsed, r.depth)
 	}
 	if err := r.spend(len(s.text)); err != nil {
 		return err
 	}
-	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(s.text), "")
+	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(parsed), "")
 	if err != nil {
+		if in != 0 {
+			err = restoreError(err, in)
+		}
 		return fmt.Errorf("%w: %w", ErrUnparsed, err)
+	}
+	if in != 0 {
+		restore(file, in)
 	}
 	// timed are the calls that follow the shell's own time word, each with that word and its -p.
 	timed := map[syntax.Command][]word{}

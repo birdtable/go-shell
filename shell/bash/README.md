@@ -23,4 +23,7 @@ option word that is not literal or a long option it does not know. A command who
 words the shell would change has `Literal` false. A caller that guards a command treats
 `ErrUnparsed` as a line that may run it.
 
+A carriage return is part of its word, as Bash on Linux and macOS has it. Git for Windows' Bash
+drops it, so a line that holds one gives the commands of both readings: do not count them.
+
 The API is on [pkg.go.dev](https://pkg.go.dev/github.com/birdtable/go-shell/shell/bash). The [root README](../../README.md) says what the module is for, and v0 means the API may change between minor versions.

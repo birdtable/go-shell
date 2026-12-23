@@ -1,0 +1,3 @@
+kind: Fixed
+body: '`shell/bash`''s `Commands` reads a carriage return as Bash on Linux and macOS does, as an ordinary byte of its word. Git for Windows'' Bash drops it, so for a line that holds one `Commands` gives the commands of both readings.'
+time: 2026-12-23T14:15:00Z
