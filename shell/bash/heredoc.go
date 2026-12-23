@@ -1,47 +1,123 @@
 package bash
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// hereEnd is the error of a here-document of s whose end Bash may find before the parser does, as the
-// parser does not read every end word as Bash reads it, nor join the lines of a body before it looks
-// for the end word.
-func (s script) hereEnd(r *syntax.Redirect) error {
-	if r.Op != syntax.Hdoc && r.Op != syntax.DashHdoc {
-		return nil
+// hereDocs is the error of a here-document of file, the parse of s, whose start or end the parser does
+// not have where Bash has it. Both are found here from the text, by Bash's rules, and the parser is
+// trusted for neither.
+func (s script) hereDocs(file *syntax.File) error {
+	var docs []*syntax.Redirect
+	syntax.Walk(file, func(n syntax.Node) bool {
+		if r, ok := n.(*syntax.Redirect); ok && (r.Op == syntax.Hdoc || r.Op == syntax.DashHdoc) {
+			docs = append(docs, r)
+		}
+		return true
+	})
+	// Bash reads them in the order of their words, which the walk does not keep.
+	slices.SortFunc(docs, func(a, b *syntax.Redirect) int { return cmp.Compare(a.Word.End().Offset(), b.Word.End().Offset()) })
+	// after is, for the start of the line after an opening one, where the next of its documents starts.
+	after := map[int]int{}
+	for _, r := range docs {
+		end, quoted, plain := endWord(r.Word)
+		if !plain {
+			return fmt.Errorf("%w: a here-document's end word is not one plain or quoted string", ErrUnparsed)
+		}
+		word := int(r.Word.End().Offset())
+		line := nextLine(s.text, word)
+		start, ok := after[line]
+		if !ok {
+			start = line
+		}
+		d := hereDoc{text: s.text, end: end, joins: !quoted, tabs: r.Op == syntax.DashHdoc}
+		from, to, found := d.find(start)
+		if !found || !d.parsedAt(r, word, start, from, to) {
+			return fmt.Errorf("%w: a here-document may not end where it is read to", ErrUnparsed)
+		}
+		after[line] = min(to+1, len(s.text))
 	}
-	end, quoted, plain := endWord(r.Word)
-	if !plain {
-		return fmt.Errorf("%w: a here-document's end word is not one plain or quoted string", ErrUnparsed)
-	}
-	// A quoted end word joins no lines, and an empty body holds none.
-	if quoted || r.Hdoc == nil {
-		return nil
-	}
-	lines := strings.Split(s.text[bodyStart(s.text, int(r.Hdoc.Pos().Offset())):int(r.Hdoc.End().Offset())], "\n")
+	return nil
+}
+
+// hereDoc is what the search for the end of one here-document of text goes by.
+type hereDoc struct {
+	text, end string
+	// joins is set for an end word with no quoting, under which a backslash and a newline join two lines.
+	joins bool
+	// tabs is set for <<-, which drops the tabs a line starts with.
+	tabs bool
+}
+
+// find is the first line from start on that is the end word, whole, as the bytes from its first to the
+// newline or the end of the text after it.
+func (d hereDoc) find(start int) (from, to int, found bool) {
 	var line strings.Builder
-	// The last of lines is the one the parser ends the body at.
-	for _, l := range lines[:len(lines)-1] {
-		// A backslash joins the next line to its own where the backslashes that end it are odd in number.
-		if (len(l)-len(strings.TrimRight(l, `\`)))%2 == 1 {
+	from = start
+	for at := start; at <= len(d.text); at = to + 1 {
+		to = len(d.text)
+		if i := strings.IndexByte(d.text[at:], '\n'); i >= 0 {
+			to = at + i
+		}
+		l := d.text[at:to]
+		if d.joins && to < len(d.text) && joinsNext(l) {
 			line.WriteString(l[:len(l)-1])
 			continue
 		}
 		line.WriteString(l)
 		joined := line.String()
-		if r.Op == syntax.DashHdoc {
+		if d.tabs {
 			joined = strings.TrimLeft(joined, "\t")
 		}
-		if joined == end {
-			return fmt.Errorf("%w: Bash ends a here-document at lines it joins", ErrUnparsed)
+		if joined == d.end {
+			return from, to, true
 		}
 		line.Reset()
+		from = to + 1
 	}
-	return nil
+	return 0, 0, false
+}
+
+// parsedAt says whether the parser has r, whose end word ends at word, start at start and end at the
+// line from from to to.
+func (d hereDoc) parsedAt(r *syntax.Redirect, word, start, from, to int) bool {
+	// A line that was joined is not the line the parser ends at.
+	if strings.Contains(d.text[from:to], "\n") {
+		return false
+	}
+	if r.Hdoc != nil && len(r.Hdoc.Parts) > 0 {
+		return bodyStart(d.text, int(r.Hdoc.Pos().Offset())) == start && int(r.Hdoc.End().Offset()) == to
+	}
+	// The parser gives no place for a document with no body. It has none here either, and its opening
+	// line holds nothing that could put its start further on.
+	return from == start && !strings.ContainsAny(d.text[word:max(word, start)], "'\"`({")
+}
+
+// nextLine is the start of the line after the first newline from at on that no backslash joins, or the
+// end of text.
+func nextLine(text string, at int) int {
+	for {
+		i := strings.IndexByte(text[at:], '\n')
+		if i < 0 {
+			return len(text)
+		}
+		nl := at + i
+		at = nl + 1
+		if !joinsNext(text[strings.LastIndexByte(text[:nl], '\n')+1 : nl]) {
+			return at
+		}
+	}
+}
+
+// joinsNext says whether the backslashes that end line are odd in number, so that the last joins the
+// next line to it.
+func joinsNext(line string) bool {
+	return (len(line)-len(strings.TrimRight(line, `\`)))%2 == 1
 }
 
 // endWord is the text of a here-document's end word w and whether it is quoted. plain is false unless w

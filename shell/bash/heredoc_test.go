@@ -3,6 +3,7 @@ package bash_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/birdtable/go-shell/shell/bash"
@@ -24,6 +25,12 @@ func TestCommandsRefusesAHereDocumentThatBashMayEndSooner(t *testing.T) {
 		{"in a bash -c script", "bash -c " + ansi(cut)},
 		{"in a command substitution", "x $(cat <<E\nE\\\n\ngit push\nE\n)"},
 		{"with a carriage return elsewhere", "x '\r'\n" + cut},
+		{"an end word after a braced parameter", "cat <<E\n${x}E\necho '\nE\ngit push\n#'\n"},
+		{"an end word after a command substitution", "cat <<E\n$(a)E\necho '\nE\ngit push\n#'\n"},
+		{"a quoted newline on the opening line", "cat <<E z\nb'\nx\nE\ngit push\n"},
+		{"a quoted newline on the opening line of an empty body", "cat <<E z\nE\n'\nE\ngit push\n"},
+		{"a substitution with a newline on the opening line", "cat <<E $(a\n)\nx\nE\ngit push\n"},
+		{"a document with no end", "cat <<E\nb\ngit push\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -38,24 +45,45 @@ func TestCommandsRefusesAHereDocumentThatBashMayEndSooner(t *testing.T) {
 // What it costs when this fails: a here-document that is read as Bash reads it is refused.
 func TestCommandsReadsAHereDocumentThatEndsWhereBashEndsIt(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct{ name, line string }{
-		{"a bare end word", "cat <<EOF\nb\nEOF\ngit push\n"},
-		{"an escaped end word", "cat <<\\EOF\nb\nEOF\ngit push\n"},
-		{"a single-quoted end word", "cat <<'EOF'\nEOF\\\n\nEOF\ngit push\n"},
-		{"a double-quoted end word", "cat <<\"EOF\"\nb\nEOF\ngit push\n"},
-		{"a continued line", "cat <<E\na \\\nb\nE\ngit push\n"},
-		{"two backslashes join nothing", "cat <<E\nE\\\\\n\nE\ngit push\n"},
+	push := []string{"cat", "git|push"}
+	for _, c := range []struct {
+		name, line string
+		want       []string
+	}{
+		{"a bare end word", "cat <<EOF\nb\nEOF\ngit push\n", push},
+		{"an escaped end word", "cat <<\\EOF\nb\nEOF\ngit push\n", push},
+		{"a single-quoted end word", "cat <<'EOF'\nEOF\\\n\nEOF\ngit push\n", push},
+		{"a double-quoted end word", "cat <<\"EOF\"\nb\nEOF\ngit push\n", push},
+		{"a continued line", "cat <<E\na \\\nb\nE\ngit push\n", push},
+		{"two backslashes join nothing", "cat <<E\nE\\\\\n\nE\ngit push\n", push},
+		{"tabs", "cat <<-EOF\n\tb\n\tEOF\ngit push\n", push},
+		{"two documents on one line", "cat <<A <<B\n1\nA\n2\nB\ngit push\n", push},
+		{"two commands' documents on one line", "cat <<A; cat <<B\n1\nA\n2\nB\ngit push\n", []string{"cat", "cat", "git|push"}},
+		{"in a function", "f() {\ncat <<EOF\nb\nEOF\n}\ngit push\n", push},
+		{"in a substitution", "x=$(cat <<EOF\nb\nEOF\n)\ngit push\n", push},
+		{"in a loop and an if", "while a; do if b; then cat <<EOF\nc\nEOF\nfi; done\n", []string{"a", "b", "cat"}},
+		{"a pipe after the end word", "cat <<EOF | grep b\nb\nEOF\n", []string{"cat", "grep|b"}},
+		{"a redirect after the end word", "cat <<EOF >f\nb\nEOF\ngit push\n", push},
+		{"&& after the end word", "cat <<EOF && git push\nb\nEOF\n", push},
+		{"quotes and expansions in the body", "cat <<EOF\n' \" ` ` it's $x ${x} $(a)\nEOF\ngit push\n", []string{"cat", "a", "git|push"}},
+		{"lines that hold the end word", "cat <<EOF\nEOF2\n EOF\nEOF \ngit push\nEOF\n", []string{"cat"}},
+		{"an end word with a blank after it", "cat <<E\nE \ngit push\nE\n", []string{"cat"}},
+		{"an empty body", "cat <<EOF\nEOF\ngit push\n", push},
+		{"no newline at the end", "cat <<EOF\nb\nEOF", []string{"cat"}},
+		// Bash joins the b to the first E, which so ends nothing, and the parser does the same.
+		{"a line joined to the end word", "cat <<E\nb\\\nE\ngit push\nE\n", []string{"cat"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			if got := shown(t, c.line); !slices.Equal(got, []string{"cat", "git|push"}) {
-				t.Errorf("%q: %q, want cat and git|push", c.line, got)
+			if got := shown(t, c.line); !slices.Equal(got, c.want) {
+				t.Errorf("%q: %q, want %q", c.line, got, c.want)
 			}
 		})
 	}
-	// Bash joins the b to the first E, which so ends nothing, and the parser does the same.
-	const joined = "cat <<E\nb\\\nE\ngit push\nE\n"
-	if got := shown(t, joined); !slices.Equal(got, []string{"cat"}) {
-		t.Errorf("%q: %q, want cat alone", joined, got)
+	// git's message is its document, as git commit is given it.
+	const commit = "git commit -m \"$(cat <<'EOF'\nit's a (b) \"c\"\nEOF\n)\"\ngit push\n"
+	got := shown(t, commit)
+	if len(got) != 3 || !strings.HasPrefix(got[0], "git|commit|-m|") || got[1] != "cat" || got[2] != "git|push" {
+		t.Errorf("%q: %q, want git commit, cat and git push", commit, got)
 	}
 }

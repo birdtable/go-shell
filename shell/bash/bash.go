@@ -181,8 +181,8 @@ type reader struct {
 // but bash and rbash, which may not know it, and in what eval or trap reads there.
 //
 // So is a text, the line or a script in it, that holds a $, a backslash and a newline in a row.
-// So is a here-document whose end word is not one plain or quoted string, and one whose end Bash finds
-// in lines it joins.
+// So is a here-document whose end word is not one plain or quoted string, and one that the parser does
+// not have start and end where Bash does in the text.
 //
 // A line it cannot read is ErrUnparsed, and no command is returned with it.
 func Commands(line string, l Limits) ([]Command, error) {
@@ -269,6 +269,9 @@ func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 	if in != 0 {
 		restore(file, in)
 	}
+	if err := s.hereDocs(file); err != nil {
+		return err
+	}
 	// timed are the calls that follow the shell's own time word, each with that word and its -p.
 	timed := map[syntax.Command][]word{}
 	// fed are the heredocs and here-strings that commands read.
@@ -292,8 +295,6 @@ func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 			}
 		case *syntax.DblQuoted, *syntax.SglQuoted:
 			err = s.refuses(n)
-		case *syntax.Redirect:
-			err = s.hereEnd(n)
 		case *syntax.CallExpr:
 			err = r.call(s, n, timed[n], fed[n], depth)
 		case *syntax.DeclClause:
