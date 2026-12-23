@@ -68,6 +68,8 @@ func TestCommandsReadsAHereDocumentThatEndsWhereBashEndsIt(t *testing.T) {
 		{"two commands' documents on one line", "cat <<A; cat <<B\n1\nA\n2\nB\ngit push\n", []string{"cat", "cat", "git|push"}},
 		{"in a function", "f() {\ncat <<EOF\nb\nEOF\n}\ngit push\n", push},
 		{"in a substitution", "x=$(cat <<EOF\nb\nEOF\n)\ngit push\n", push},
+		{"after time", "time : $(cat <<EOF\nb\nEOF\n)\ngit push\n", []string{"W:time :|$(cat <<EOF\nb\nEOF\n)", "cat", "git|push"}},
+		{"in the words of a for loop", "for f in $(cat <<EOF\nb\nEOF\n); do git push; done\n", []string{"cat", "git|push"}},
 		{"in a loop and an if", "while a; do if b; then cat <<EOF\nc\nEOF\nfi; done\n", []string{"a", "b", "cat"}},
 		{"a pipe after the end word", "cat <<EOF | grep b\nb\nEOF\n", []string{"cat", "grep|b"}},
 		{"a redirect after the end word", "cat <<EOF >f\nb\nEOF\ngit push\n", push},
