@@ -9,22 +9,81 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// hereDocs is the error of a here-document of file, the parse of s, whose start or end the parser does
-// not have where Bash has it. Both are found here from the text, by Bash's rules, and the parser is
-// trusted for neither.
-func (s script) hereDocs(file *syntax.File) error {
-	var docs []*syntax.Redirect
+// unsure is the error of what the parser may read otherwise than Bash does in file, the parse of s: a
+// comment that ends in a backslash, after which the parser reads on in the same command, and a
+// here-document whose start or end the parser does not have where Bash has it. Both are found here from
+// the text, by Bash's rules, and the parser is trusted for neither.
+func (s script) unsure(file *syntax.File) error {
+	docs, err := s.hereDocs(file)
+	if err != nil {
+		return err
+	}
+	return s.ends(docs)
+}
+
+// parsedDoc is a here-document of a script, as the parser has it.
+type parsedDoc struct {
+	r *syntax.Redirect
+	// inside is set for one in a substitution, and backquoted for one in backquotes at any depth.
+	inside, backquoted bool
+}
+
+// hereDocs is the here-documents of file in the order of their words, or the error of a comment in it
+// that ends in a backslash.
+func (s script) hereDocs(file *syntax.File) ([]parsedDoc, error) {
+	var docs []parsedDoc
+	var err error
+	// around are the nodes that hold the one visited, and it.
+	var around []syntax.Node
 	syntax.Walk(file, func(n syntax.Node) bool {
-		if r, ok := n.(*syntax.Redirect); ok && (r.Op == syntax.Hdoc || r.Op == syntax.DashHdoc) {
-			docs = append(docs, r)
+		if n == nil {
+			around = around[:len(around)-1]
+			return true
+		}
+		around = append(around, n)
+		switch n := n.(type) {
+		case *syntax.Comment:
+			line, _, _ := strings.Cut(s.text[n.Hash.Offset():], "\n")
+			if strings.HasSuffix(strings.TrimRight(line, "\r"), `\`) {
+				err = fmt.Errorf("%w: a comment ends in a backslash", ErrUnparsed)
+			}
+		case *syntax.Redirect:
+			if n.Op == syntax.Hdoc || n.Op == syntax.DashHdoc {
+				docs = append(docs, inSubstitutions(n, around))
+			}
 		}
 		return true
 	})
 	// Bash reads them in the order of their words, which the walk does not keep.
-	slices.SortFunc(docs, func(a, b *syntax.Redirect) int { return cmp.Compare(a.Word.End().Offset(), b.Word.End().Offset()) })
+	slices.SortFunc(docs, func(a, b parsedDoc) int { return cmp.Compare(a.r.Word.End().Offset(), b.r.Word.End().Offset()) })
+	return docs, err
+}
+
+// inSubstitutions is r with what the nodes around it say of it.
+func inSubstitutions(r *syntax.Redirect, around []syntax.Node) parsedDoc {
+	d := parsedDoc{r: r}
+	for _, a := range around {
+		switch a := a.(type) {
+		case *syntax.CmdSubst:
+			d.inside, d.backquoted = true, d.backquoted || a.Backquotes
+		case *syntax.ProcSubst:
+			d.inside = true
+		}
+	}
+	return d
+}
+
+// ends is the error of a here-document of docs whose start or end the parser does not have where Bash
+// has it.
+func (s script) ends(docs []parsedDoc) error {
 	// after is, for the start of the line after an opening one, where the next of its documents starts.
 	after := map[int]int{}
-	for _, r := range docs {
+	for _, doc := range docs {
+		// Bash takes a backslash off some pairs in backquotes before it reads what is in them.
+		if doc.backquoted {
+			return fmt.Errorf("%w: a here-document is in backquotes", ErrUnparsed)
+		}
+		r := doc.r
 		end, quoted, plain := endWord(r.Word)
 		if !plain {
 			return fmt.Errorf("%w: a here-document's end word is not one plain or quoted string", ErrUnparsed)
@@ -35,7 +94,7 @@ func (s script) hereDocs(file *syntax.File) error {
 		if !ok {
 			start = line
 		}
-		d := hereDoc{text: s.text, end: end, joins: !quoted, tabs: r.Op == syntax.DashHdoc}
+		d := hereDoc{text: s.text, end: end, joins: !quoted, tabs: r.Op == syntax.DashHdoc, inside: doc.inside}
 		from, to, found := d.find(start)
 		if !found || !d.parsedAt(r, word, start, from, to) {
 			return fmt.Errorf("%w: a here-document may not end where it is read to", ErrUnparsed)
@@ -52,10 +111,14 @@ type hereDoc struct {
 	joins bool
 	// tabs is set for <<-, which drops the tabs a line starts with.
 	tabs bool
+	// inside is set in a substitution, where Bash may end the document at a line that goes on after the
+	// end word to a ).
+	inside bool
 }
 
 // find is the first line from start on that is the end word, whole, as the bytes from its first to the
-// newline or the end of the text after it.
+// newline or the end of the text after it. None is found past a line at which Bash may end a document in
+// a substitution.
 func (d hereDoc) find(start int) (from, to int, found bool) {
 	var line strings.Builder
 	from = start
@@ -76,6 +139,9 @@ func (d hereDoc) find(start int) (from, to int, found bool) {
 		}
 		if joined == d.end {
 			return from, to, true
+		}
+		if rest, ok := strings.CutPrefix(joined, d.end); d.inside && ok && strings.Contains(rest, ")") {
+			break
 		}
 		line.Reset()
 		from = to + 1
@@ -129,7 +195,15 @@ func endWord(w *syntax.Word) (end string, quoted, plain bool) {
 	switch p := w.Parts[0].(type) {
 	case *syntax.Lit:
 		end = strings.ReplaceAll(p.Value, "\\\n", "")
-		return end, strings.Contains(end, `\`), true
+		// A backslash quotes the byte after it and is no part of the word.
+		var b strings.Builder
+		for i := 0; i < len(end); i++ {
+			if end[i] == '\\' && i+1 < len(end) {
+				i++
+			}
+			b.WriteByte(end[i])
+		}
+		return b.String(), strings.Contains(end, `\`), true
 	case *syntax.SglQuoted:
 		return p.Value, true, !p.Dollar
 	case *syntax.DblQuoted:

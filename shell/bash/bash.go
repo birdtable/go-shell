@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"math"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -180,9 +181,11 @@ type reader struct {
 // translated, and the line does not show to what. $'…' is ErrUnparsed too in a script for any shell
 // but bash and rbash, which may not know it, and in what eval or trap reads there.
 //
-// So is a text, the line or a script in it, that holds a $, a backslash and a newline in a row.
+// So is a text, the line or a script in it, that holds a $, one or more backslashes and a newline in a
+// row, or a comment that ends in a backslash, or a carriage return both at a line end and elsewhere.
 // So is a here-document whose end word is not one plain or quoted string, and one that the parser does
-// not have start and end where Bash does in the text.
+// not have start and end where Bash does in the text, or that is in backquotes. So is one in a
+// substitution with a line that starts with its end word and goes on to a ).
 //
 // A line it cannot read is ErrUnparsed, and no command is returned with it.
 func Commands(line string, l Limits) ([]Command, error) {
@@ -214,11 +217,15 @@ func (r *reader) spend(n int) error {
 	return nil
 }
 
+// cutDollarText is a $ that a backslash and a newline cut from what follows it, with the backslashes
+// that backquotes take one off.
+var cutDollarText = regexp.MustCompile(`\$\\+\n`)
+
 // cutDollar is the error of a text in which a backslash and a newline follow a $. Bash takes the two
 // out before it reads on, so what the $ begins is not what stands there. It is read by the text
 // alone, with carriage returns out, so that both readings of a text that holds them are covered.
 func cutDollar(text string) error {
-	if strings.Contains(strings.ReplaceAll(text, "\r", ""), "$\\\n") {
+	if cutDollarText.MatchString(strings.ReplaceAll(text, "\r", "")) {
 		return fmt.Errorf("%w: a backslash and a newline cut what follows a $", ErrUnparsed)
 	}
 	return nil
@@ -232,6 +239,13 @@ func (r *reader) read(s script, depth int) error {
 	}
 	if !strings.Contains(s.text, "\r") {
 		return r.walk(s, s.text, 0, depth)
+	}
+	// A shell that drops a carriage return before a line end and keeps any other one runs what neither
+	// reading gives, so a text that holds one of each is not read. One that ends the text is neither: it
+	// changes only the last word, which the two readings give both ways.
+	inner := strings.TrimSuffix(s.text, "\r")
+	if strings.Contains(inner, "\r\n") && strings.Contains(strings.ReplaceAll(inner, "\r\n", ""), "\r") {
+		return fmt.Errorf("%w: a carriage return stands both at a line end and elsewhere", ErrUnparsed)
 	}
 	in, err := standIn(s.text)
 	if err != nil {
@@ -250,6 +264,22 @@ func (r *reader) read(s script, depth int) error {
 	return nil
 }
 
+// parse is the syntax of s, for walk, which has parsed and in from its caller. It is ErrUnparsed where the
+// parser may read otherwise than Bash does.
+func (s script) parse(parsed string, in byte) (*syntax.File, error) {
+	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash), syntax.KeepComments(true)).Parse(strings.NewReader(parsed), "")
+	if err != nil {
+		if in != 0 {
+			err = restoreError(err, in)
+		}
+		return nil, fmt.Errorf("%w: %w", ErrUnparsed, err)
+	}
+	if in != 0 {
+		restore(file, in)
+	}
+	return file, s.unsure(file)
+}
+
 // walk adds the commands of s. parsed is what the parser is given, byte for byte as long as s.text,
 // and in, unless it is 0, the byte that stands there for a carriage return.
 func (r *reader) walk(s script, parsed string, in byte, depth int) error {
@@ -259,17 +289,8 @@ func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 	if err := r.spend(len(s.text)); err != nil {
 		return err
 	}
-	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(parsed), "")
+	file, err := s.parse(parsed, in)
 	if err != nil {
-		if in != 0 {
-			err = restoreError(err, in)
-		}
-		return fmt.Errorf("%w: %w", ErrUnparsed, err)
-	}
-	if in != 0 {
-		restore(file, in)
-	}
-	if err := s.hereDocs(file); err != nil {
 		return err
 	}
 	// timed are the calls that follow the shell's own time word, each with that word and its -p.

@@ -27,10 +27,17 @@ func TestCommandsRefusesAHereDocumentThatBashMayEndSooner(t *testing.T) {
 		{"with a carriage return elsewhere", "x '\r'\n" + cut},
 		{"an end word after a braced parameter", "cat <<E\n${x}E\necho '\nE\ngit push\n#'\n"},
 		{"an end word after a command substitution", "cat <<E\n$(a)E\necho '\nE\ngit push\n#'\n"},
-		{"a quoted newline on the opening line", "cat <<E z\nb'\nx\nE\ngit push\n"},
-		{"a quoted newline on the opening line of an empty body", "cat <<E z\nE\n'\nE\ngit push\n"},
+		{"a quoted newline on the opening line", "cat <<E 'a\nb'\nx\nE\ngit push\n"},
+		{"a quoted newline on the opening line of an empty body", "cat <<E 'a\nE\n'\nE\ngit push\n"},
 		{"a substitution with a newline on the opening line", "cat <<E $(a\n)\nx\nE\ngit push\n"},
 		{"a document with no end", "cat <<E\nb\ngit push\n"},
+		{"in backquotes", "x=`true <<E\nE\\\\\n\necho RAN\nE\n`"},
+		{"in backquotes, with nothing to join", "x `cat <<E\nb\nE\n`"},
+		{"after a comment that ends in a backslash", "true <<E # note \\\nE\necho RAN\nE\n"},
+		{"after such a comment in a bash -c script", "bash -c " + ansi("true <<E # note \\\nE\necho RAN\nE\n")},
+		{"an end word and ) in a substitution", "x=$(cat <<E\nE)\necho RAN\nE\n)"},
+		{"a quoted end word and ) in a substitution", "x=$(cat <<'E'\nE)\necho RAN\nE\n)"},
+		{"an end word and ) in a process substitution", "a <(cat <<E\nE)\necho RAN\nE\n)"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -85,5 +92,69 @@ func TestCommandsReadsAHereDocumentThatEndsWhereBashEndsIt(t *testing.T) {
 	got := shown(t, commit)
 	if len(got) != 3 || !strings.HasPrefix(got[0], "git|commit|-m|") || got[1] != "cat" || got[2] != "git|push" {
 		t.Errorf("%q: %q, want git commit, cat and git push", commit, got)
+	}
+}
+
+// What it costs when this fails: the line after a comment is read as more of the command before it, and
+// what Bash runs there is not seen as a command.
+func TestCommandsRefusesACommentThatEndsInABackslash(t *testing.T) {
+	t.Parallel()
+	const comment = "true # note \\\necho RAN\n"
+	for _, c := range []struct{ name, line string }{
+		{"on a line of its own", comment},
+		{"in a bash -c script", "bash -c " + ansi(comment)},
+		{"in a substitution", "x $(a # c \\\nb\n)"},
+		{"with two backslashes", "true # note \\\\\necho RAN\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			refused(t, c.line)
+		})
+	}
+}
+
+// What it costs when this fails: an ordinary line with a # or a backslash is refused.
+func TestCommandsReadsABackslashThatEndsNoComment(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, line string
+		want       []string
+	}{
+		{"a comment with no backslash", "true # note\necho RAN\n", []string{"true", "echo|RAN"}},
+		{"a # inside a word", "echo a#b \\\nc\n", []string{"echo|a#b|c"}},
+		{"a # in quotes", "echo \"# x \\\ny\"\n", []string{"echo|# x y"}},
+		{"a body line of a here-document", "cat <<E\n# a \\\nb\nE\ngit push\n", []string{"cat", "git|push"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got := shown(t, c.line); !slices.Equal(got, c.want) {
+				t.Errorf("%q: %q, want %q", c.line, got, c.want)
+			}
+		})
+	}
+}
+
+// What it costs when this fails: a shell that drops a carriage return at a line end and keeps any other
+// one runs a command that no reading gives.
+func TestCommandsRefusesACarriageReturnAtALineEndAndElsewhere(t *testing.T) {
+	t.Parallel()
+	const both = "cat <<EOF\nEOF\r\n: \r# ; git push\nEOF\n"
+	for _, c := range []struct{ name, line string }{
+		{"the line itself", both},
+		{"written as escapes", "bash -c " + ansi(both)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			refused(t, c.line)
+		})
+	}
+}
+
+// refused fails t unless Commands gives ErrUnparsed for line, and no command.
+func refused(t *testing.T, line string) {
+	t.Helper()
+	cmds, err := bash.Commands(line, bash.Limits{})
+	if cmds != nil || !errors.Is(err, bash.ErrUnparsed) {
+		t.Errorf("%q: %+v, %v, want ErrUnparsed", line, cmds, err)
 	}
 }

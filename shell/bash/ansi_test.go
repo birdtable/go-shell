@@ -158,6 +158,7 @@ func TestCommandsRefusesADollarCutByALineContinuation(t *testing.T) {
 		{"the string of env -S", "env -S " + ansi(cut)},
 		{"with a carriage return", "x $\\\r\n'a'"},
 		{"with a carriage return in a script", "bash -c " + ansi("x $\\\r\n'a'")},
+		{"with two backslashes, of which backquotes take one off", "y=`echo $\\\\\n'a\\'' ; echo RAN >&2 #'`"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
