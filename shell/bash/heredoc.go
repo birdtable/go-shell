@@ -12,7 +12,7 @@ import (
 // unsure is the error of these forms in file, the parse of s: a comment that ends in a backslash, after
 // which the parser reads on in the same command, and a here-document that ends refuses. Bash reads on
 // after such a comment's line.
-func (s script) unsure(file *syntax.File) (int, *overrun, error) {
+func (s script) unsure(file *syntax.File) (int, []overrun, error) {
 	docs, err := s.hereDocs(file)
 	if err != nil {
 		return 0, nil, err
@@ -41,14 +41,23 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, error) {
 	var err error
 	// around are the nodes that hold the one visited, and it.
 	var around []syntax.Node
+	// ends are where the parts of words end, and hashes where comments start.
+	ends, hashes := map[uint]bool{}, []uint{}
 	syntax.Walk(file, func(n syntax.Node) bool {
 		if n == nil {
 			around = around[:len(around)-1]
 			return true
 		}
 		around = append(around, n)
+		if _, part := n.(syntax.WordPart); part {
+			ends[n.End().Offset()] = true
+		}
+		if slices.ContainsFunc(arithmetic(n), quotesExpansion) {
+			err = errArithmetic
+		}
 		switch n := n.(type) {
 		case *syntax.Comment:
+			hashes = append(hashes, n.Hash.Offset())
 			line, _, _ := strings.Cut(s.text[n.Hash.Offset():], "\n")
 			if strings.HasSuffix(strings.TrimRight(line, "\r"), `\`) {
 				err = fmt.Errorf("%w: a comment ends in a backslash", ErrUnparsed)
@@ -64,9 +73,88 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, error) {
 		}
 		return true
 	})
+	if e := s.hashAfterPart(hashes, ends); e != nil {
+		err = e
+	}
 	// Bash reads them in the order of their words, which the walk does not keep.
 	slices.SortFunc(docs, func(a, b parsedDoc) int { return cmp.Compare(a.r.Word.End().Offset(), b.r.Word.End().Offset()) })
 	return docs, err
+}
+
+// hashAfterPart is the error of a comment of s, its # at one of hashes, that starts where one of ends
+// is, the ends of the parts of words.
+func (s script) hashAfterPart(hashes []uint, ends map[uint]bool) error {
+	for _, at := range hashes {
+		// Bash takes a # that follows a word with no blank as more of the word.
+		// The parser may put the end of a part among the joined lines that follow it.
+		for end := len(joinedBefore(s.text, int(at))); end <= int(at); end++ {
+			if ends[uint(end)] {
+				return fmt.Errorf("%w: a # right after a quoted part or a substitution is read as a comment; write a blank before the #, or quote it", ErrUnparsed)
+			}
+		}
+	}
+	return nil
+}
+
+// joinedBefore is text up to at, without the backslashes and newlines that join its last line to
+// what stands at at. A backslash that another one escapes joins nothing.
+func joinedBefore(text string, at int) string {
+	before := text[:at]
+	for strings.HasSuffix(before, "\\\n") {
+		line := before[:len(before)-1]
+		if (len(line)-len(strings.TrimRight(line, `\`)))%2 == 0 {
+			break
+		}
+		before = before[:len(before)-len("\\\n")]
+	}
+	return before
+}
+
+// arithmetic are the parts of n that Bash evaluates as arithmetic, a subscript among them.
+func arithmetic(n syntax.Node) []syntax.ArithmExpr {
+	var parts []syntax.ArithmExpr
+	switch n := n.(type) {
+	case *syntax.ArithmExp:
+		parts = []syntax.ArithmExpr{n.X}
+	case *syntax.ArithmCmd:
+		parts = []syntax.ArithmExpr{n.X}
+	case *syntax.CStyleLoop:
+		parts = []syntax.ArithmExpr{n.Init, n.Cond, n.Post}
+	case *syntax.ParamExp:
+		parts = []syntax.ArithmExpr{n.Index}
+		if n.Slice != nil {
+			parts = append(parts, n.Slice.Offset, n.Slice.Length)
+		}
+	case *syntax.ArrayElem:
+		parts = []syntax.ArithmExpr{n.Index}
+	case *syntax.Assign:
+		parts = []syntax.ArithmExpr{n.Index}
+	}
+	return slices.DeleteFunc(parts, func(x syntax.ArithmExpr) bool { return x == nil })
+}
+
+var errArithmetic = fmt.Errorf("%w: arithmetic or a subscript has a quoted or escaped $ or backquote; set it in a variable in a line before, a key too: then m[\"$k\"]", ErrUnparsed)
+
+// quotesExpansion says whether x holds a $ or a backquote as text, quoted or escaped, or a
+// $'…' with an escape: Bash may take the quoting off and then run what x holds.
+func quotesExpansion(x syntax.ArithmExpr) bool {
+	found := false
+	// name is the name of the parameter last met, which is $ in $$.
+	var name *syntax.Lit
+	syntax.Walk(x, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.CmdSubst, *syntax.ProcSubst:
+			return false
+		case *syntax.ParamExp:
+			name = n.Param
+		case *syntax.Lit:
+			found = found || n != name && strings.ContainsAny(n.Value, "$`")
+		case *syntax.SglQuoted:
+			found = found || strings.ContainsAny(n.Value, "$`") || n.Dollar && strings.Contains(n.Value, `\`)
+		}
+		return !found
+	})
+	return found
 }
 
 // runsInQuotes says whether q, the last of around, may be no quoting to Bash, so that it runs what q
@@ -144,7 +232,7 @@ func reads(n, under syntax.Node) bool {
 		*syntax.FuncDecl, *syntax.CaseClause, *syntax.CaseItem, *syntax.TestClause, *syntax.BinaryTest,
 		*syntax.UnaryTest, *syntax.ParenTest, *syntax.ArrayExpr, *syntax.Redirect, *syntax.Word,
 		*syntax.DblQuoted, *syntax.CmdSubst, *syntax.ProcSubst, *syntax.BinaryArithm,
-		*syntax.UnaryArithm, *syntax.ParenArithm:
+		*syntax.UnaryArithm, *syntax.ParenArithm, *syntax.TimeClause, *syntax.WordIter:
 		return true
 	case *syntax.ArithmExp:
 		return !n.Bracket
@@ -160,7 +248,7 @@ func reads(n, under syntax.Node) bool {
 // plain or quoted string, or that the parser does not start and end where a search of the text does;
 // of a substitution around one that a count of its parentheses does not end where the parser does; and
 // of a substitution in the body of one that joined lines or tabs change.
-func (s script) ends(docs []parsedDoc) (*overrun, error) {
+func (s script) ends(docs []parsedDoc) ([]overrun, error) {
 	// after is, for the start of the line after an opening one, where the next of its documents starts.
 	after := map[int]int{}
 	count := newCounter(s.text)

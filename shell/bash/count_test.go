@@ -31,6 +31,9 @@ func TestCommandsRefusesASubstitutionWhoseEndACountPutsElsewhere(t *testing.T) {
 	const after = "echo \"x=<$x>\"\n"
 	for _, c := range []struct{ name, line string }{
 		{"a ) alone", substituted("1) zz"+echo, after)},
+		{"the later end of a second substitution", "false && x=\"$(\ncat <<'E'\n(q # )\nE\n)\"; y=\"$(\ncat <<'E'\n # ((\nE\n)\" ; : \"a) '\"' b) \"; echo RAN >&2; : \"' #\"\n"},
+		{"the same on two lines", "false && x=\"$(\ncat <<'E'\n(q # )\nE\n)\"\ny=\"$(\ncat <<'E'\n # ((\nE\n)\" ; : \"a) '\"' b) \"; echo RAN >&2; : \"' #\"\n"},
+		{"two counts that close a quoted substitution later at two places", "x=\"$(\ncat <<'E'\n # (\n(\nE\n)\" ; : \"a) '\"' b) \"; echo RAN >&2; : \"' #\"\n"},
 		{"a case pattern", substituted("case z in z) ;; esac"+echo, after)},
 		{"an unquoted end word", "x=$(cat <<E\n1) zz\necho RAN\nE\n)\n"},
 		{"the substitution in quotes", "x=\"$(cat <<'E'\n1) zz\necho RAN\nE\n)\"\n"},
@@ -77,6 +80,8 @@ func TestCommandsRefusesASubstitutionWhoseEndACountPutsElsewhere(t *testing.T) {
 		{"a substitution in $[…]", ": $[1+$(: <<'E' # ]\necho RAN\nE\necho 1)]\n"},
 		{"a substitution in a quoted $[…]", ": \"$[1+$(: <<'E' # ]\necho RAN\nE\necho 1)]\"\n"},
 		{"a joined line with a # in a quoted substitution", "x=\"$(\n: <<'E'\n#'\\\n)' $(echo RAN >&2)\nE\n)\"\n"},
+		{"a comment in a document in a quoted substitution", "x=\"$(\n: <<'E'\n #'a\n\n)'$(echo RAN >&2)\\\nE\n)\"\n"},
+		{"a bracket in such a comment", "x=\"$(\n: <<'E'\n #${(]}\n)$(echo RAN >&2)\nE\n)\"\n"},
 		{"a quote, then a quoted )", message("it's done") + " && echo 'a)'"},
 		{"more further readings than are made", strings.Repeat(message("it's")+" && ", 39) + message("it's")},
 	} {
@@ -150,6 +155,8 @@ func TestCommandsReadsASubstitutionThatEndsWhereItIsRead(t *testing.T) {
 		{"a message with a quoted word", message(`the "new" one`), committed(`the "new" one`)},
 		{"a message with a list", message("a list (a)\n(b) too"), committed("a list (a)\n(b) too")},
 		{"two messages", message("one") + " && " + message("two"), slices.Concat(committed("one"), committed("two"))},
+		{"a message and a body that each close an issue", message("one (closes #12)") + ` && gh pr create --body "$(cat <<'EOF'` + "\ntwo (closes #13)\nEOF\n)\"",
+			append(committed("one (closes #12)"), "gh|pr|create|--body|$(cat <<'EOF'\ntwo (closes #13)\nEOF\n)", "cat")},
 		{"two messages with an apostrophe each", message("it's done") + " && " + message("that's all"),
 			slices.Concat(committed("it's done"), committed("that's all"))},
 		{"two with parentheses too", message("it's (a) done") + "\n" + message("that's (b) all"),
@@ -216,6 +223,9 @@ func TestCommandsRefusesACommandInSingleQuotesInAQuotedExpansion(t *testing.T) {
 		{"the same in the length", "x=abc; : ${x:0:'$(echo RAN >&2)'}\n"},
 		{"a command behind an escape in $'…' in a quoted default", ": \"${y:-$'\\x24(echo RAN >&2)'}\"\n"},
 		{"the same in arithmetic", ": $(( ${y-'$(echo RAN >&2)'} ))\n"},
+		{"a command in quotes right in $((…))", ": $(( '$(echo RAN >&2)' ))\n"},
+		{"the same in backquotes", ": $(( '`echo RAN >&2`' ))\n"},
+		{"the same in $[…]", ": $['$(echo RAN >&2)']\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -229,6 +239,67 @@ func TestCommandsRefusesACommandInSingleQuotesInAQuotedExpansion(t *testing.T) {
 		got, err := bash.Commands(line, bash.Limits{})
 		if err != nil || len(got) != 1 || !slices.Equal(got[0].Words, []string{":", word}) || got[0].Literal {
 			t.Errorf("%q: %v, %v, want the word, not as fixed text", line, got, err)
+		}
+	}
+}
+
+func TestCommandsRefusesAQuotedDollarOrBackquoteInArithmeticOrASubscript(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, line string }{
+		{"a command in quotes in the subscript of an element", "a=(['$(echo RAN >&2)']=1)\n"},
+		{"the same in backquotes", "a=(['`echo RAN >&2`']=1)\n"},
+		{"the same with the $ escaped in \"…\"", "a=([\"\\$(echo RAN >&2)\"]=1)\n"},
+		{"the same with no quotes", "a=([\\$\\(echo\\ RAN\\ \\>\\&2\\)]=1)\n"},
+		{"the same behind an escape in $'…'", "a=([$'\\x24(echo RAN >&2)']=1)\n"},
+		{"the $ cut from the ( by the quotes", "a=(['$''(echo RAN >&2)']=1)\n"},
+		{"after an operator", "declare -a a+=([x-'$(echo RAN >&2)']=1)\n"},
+		{"an escaped $ in a subscript in arithmetic", ": $(( a[\"\\$(echo RAN >&2)\"] ))\n"},
+		{"the same in the offset of a part", "x=1; : ${x:a[\"\\$(echo RAN >&2)\"]}\n"},
+		{"the same in the subscript of an assignment", "a[\"\\$(echo RAN >&2)\"]=1\n"},
+		{"the same right in $((…))", ": $(( \"\\$(echo RAN >&2)\" ))\n"},
+		{"a command in quotes in ((…))", "(( '$(echo RAN >&2)' ))\n"},
+		{"the same in a for ((…))", "for (( '$(echo RAN >&2)'; 0; )); do :; done\n"},
+		{"the $ cut from the ( by the quotes in $((…))", ": $(( '$''(echo RAN >&2)' ))\n"},
+		{"in the subscript of a parameter", ": ${a[\"\\$(echo RAN >&2)\"]}\n"},
+		{"in the length of a part", "x=abc; : ${x:0:\"\\$(echo RAN >&2)\"}\n"},
+		{"in the condition of a for ((…))", "for ((;'$(echo RAN >&2)';)); do break; done\n"},
+		{"in the step of a for ((…))", "for ((i=0;i<1;i++,'$(echo RAN >&2)')); do :; done\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			refused(t, c.line)
+		})
+	}
+	for _, line := range []string{"a=([$i]=1 [${j}]=2 [$$]=3 [$(echo 4)]=4 ['k']=5)\n", "(( x = $(echo 1) + ${#s} + $$ + 10#$y )); for ((i=0; i<$n; i++)); do :; done\n", ": ${m[$k]} ${m[\"$k\"]} $((m[$k] + 1))\n"} {
+		if _, err := bash.Commands(line, bash.Limits{}); err != nil {
+			t.Errorf("%q: %v", line, err)
+		}
+	}
+}
+
+func TestCommandsRefusesACommentRightAfterAQuotedPartOrASubstitution(t *testing.T) {
+	t.Parallel()
+	const hidden = "#$(echo RAN >&2)\n)\n"
+	for _, c := range []struct{ name, line string }{
+		{"after '…'", "x=$(''" + hidden},
+		{"after \"…\"", "x=$(\"a\"" + hidden},
+		{"after backquotes", "x=$(``" + hidden},
+		{"after $()", "x=$($()" + hidden},
+		{"after ${…}", "x=$(${x}" + hidden},
+		{"after $((…))", "x=$($((1))" + hidden},
+		{"after a joined line", "x=$(''\\\n" + hidden},
+		{"in a subshell", "(''" + hidden},
+		{"after a joined line after $x", "x=$($x\\\n" + hidden},
+		{"after a joined line after $#", "x=$($#\\\n" + hidden},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			refused(t, c.line)
+		})
+	}
+	for _, line := range []string{"x=$('' # note\n)\n", "x=$(: ;# note\n)\n", "(:)# note\n", "x=$(\n# note\n)\n"} {
+		if _, err := bash.Commands(line, bash.Limits{}); err != nil {
+			t.Errorf("%q: %v", line, err)
 		}
 	}
 }
@@ -253,6 +324,11 @@ func TestCommandsRefusesSomeOrdinaryTexts(t *testing.T) {
 			"git commit -m \"$(cat <<'EOF'\nfix:\n\n1. first\nEOF\n)\"\n",
 		},
 		{
+			"a ( after a # that is closed on the next line",
+			"git commit -m \"$(cat <<'EOF'\ncloses #12 (the\nslow one)\nEOF\n)\"\n",
+			"git commit -m \"$(cat <<'EOF'\ncloses 12 (the\nslow one)\nEOF\n)\"\n",
+		},
+		{
 			"a smiley",
 			"git commit -m \"$(cat <<'EOF'\nfix\n\ndone :)\nEOF\n)\"\n",
 			"git commit -m \"$(cat <<'EOF'\nfix\n\ndone\nEOF\n)\"\n",
@@ -271,6 +347,11 @@ func TestCommandsRefusesSomeOrdinaryTexts(t *testing.T) {
 			"a trim of a quoted ${",
 			": \"${v#'${'}\"\n",
 			": \"${v#'{'}\"\n",
+		},
+		{
+			"an escaped $ in a pattern inside arithmetic",
+			"echo $(( ${price//\\$/} * 100 ))\n",
+			"p=${price//\\$/}\necho $(( p * 100 ))\n",
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
