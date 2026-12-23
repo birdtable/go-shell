@@ -90,3 +90,56 @@ func TestCommandsReadsAScriptWhoseLineEndIsAControlEscape(t *testing.T) {
 		})
 	}
 }
+
+// What it costs when this fails: a script is read as Bash reads it where its shell may not, and a
+// command after a quote is taken for text.
+func TestCommandsRefusesADollarQuoteThatItsShellMayReadOtherwise(t *testing.T) {
+	t.Parallel()
+	const quote = `x $'\'; git push; #'`
+	for _, c := range []struct{ name, line string }{
+		{"sh -c", "sh -c " + ansi(quote)},
+		{"dash -c", "dash -c " + ansi(quote)},
+		{"busybox sh -c", "busybox sh -c " + ansi(quote)},
+		{"with no backslash", "sh -c " + ansi("$'git' push")},
+		{"through eval in sh", "sh -c " + ansi("eval "+ansi("$'git' push"))},
+		{"a heredoc's delimiter", "sh -c " + ansi("cat <<$'E'\nE")},
+		{"a heredoc that sh reads", "sh <<'E'\n$'git' push\nE"},
+		{"with a carriage return", "sh -c " + ansi("$'git' push\r")},
+		{"a translated string", `x $"a"`},
+		{"a translated string in a script", `bash -c 'x $"a"'`},
+		{"a translated string as the script", `bash -c $"git push"`},
+		{"a translated string in a redirect", `x >$"a"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			cmds, err := bash.Commands(c.line, bash.Limits{})
+			if cmds != nil || !errors.Is(err, bash.ErrUnparsed) {
+				t.Errorf("%q: %+v, %v, want ErrUnparsed", c.line, cmds, err)
+			}
+		})
+	}
+}
+
+// What it costs when this fails: a line that Bash reads as it stands is refused.
+func TestCommandsDecodesADollarQuoteThatBashReads(t *testing.T) {
+	t.Parallel()
+	const quote = `x $'\'; git push; #'`
+	decoded := []string{"x|'; git push; #"}
+	for _, c := range []struct {
+		name, line string
+		want       []string
+	}{
+		{"bash -c", "bash -c " + ansi(quote), decoded},
+		{"rbash -c", "rbash -c " + ansi(quote), decoded},
+		{"bash -c inside sh -c", "sh -c " + ansi(`bash -c "$0" 'x'; bash -c 'x'`), []string{"$0", "x"}},
+		{"the argument of sh -c itself", `sh -c $'x a'`, []string{"x|a"}},
+		{"a dollar before a closing quote", `sh -c 'x "a$"'`, []string{"x|a$"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got := shown(t, c.line); !slices.Equal(got, c.want) {
+				t.Errorf("%q: %q, want %q", c.line, got, c.want)
+			}
+		})
+	}
+}

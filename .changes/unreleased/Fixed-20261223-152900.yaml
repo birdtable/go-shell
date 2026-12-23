@@ -1,0 +1,3 @@
+kind: Fixed
+body: '`shell/bash`''s `Commands` is `ErrUnparsed` on `$"…"`, and on `$''…''` in a script for a shell other than `bash` and `rbash`.'
+time: 2026-12-23T15:29:00Z

@@ -82,6 +82,8 @@ type span struct{ start, end int }
 type script struct {
 	text     string
 	expanded []span
+	// notBash is true for one that a shell other than Bash may read, which need not know $'…'.
+	notBash bool
 }
 
 // holds says whether n, read from s, holds any of what the shell around s expands.
@@ -174,8 +176,9 @@ type reader struct {
 //
 // $'…' is decoded as Bash decodes it, \cX among its escapes, and an escape that gives a NUL ends it.
 // A line is ErrUnparsed where Bash's releases or the locale differ: \u or \U with a digit, \c?, \c\\,
-// \c at the end, and \c before a byte 0x01 or one of 0x80 or above. $"…" is read as "…", as Bash
-// reads it with no translation.
+// \c at the end, and \c before a byte 0x01 or one of 0x80 or above. $"…" is ErrUnparsed: it may be
+// translated, and the line does not show to what. $'…' is ErrUnparsed too in a script for any shell
+// but bash and rbash, which may not know it, and in what eval or trap reads there.
 //
 // A line it cannot read is ErrUnparsed, and no command is returned with it.
 func Commands(line string, l Limits) ([]Command, error) {
@@ -270,6 +273,8 @@ func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 				}
 				timed[n.Stmt.Cmd] = w
 			}
+		case *syntax.DblQuoted, *syntax.SglQuoted:
+			err = s.refuses(n)
 		case *syntax.CallExpr:
 			err = r.call(s, n, timed[n], fed[n], depth)
 		case *syntax.DeclClause:
@@ -278,6 +283,22 @@ func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 		return err == nil
 	})
 	return err
+}
+
+// refuses is the error of a part of s whose text the line does not give: a $"…" anywhere, and a $'…'
+// where its shell may not be Bash.
+func (s script) refuses(n syntax.Node) error {
+	switch q := n.(type) {
+	case *syntax.DblQuoted:
+		if q.Dollar {
+			return fmt.Errorf("%w: the line does not show what $\"…\" is translated to", ErrUnparsed)
+		}
+	case *syntax.SglQuoted:
+		if q.Dollar && s.notBash {
+			return fmt.Errorf("%w: a shell that is not Bash may not read $'…' as Bash does", ErrUnparsed)
+		}
+	}
+	return nil
 }
 
 // call adds what one simple command of s runs.
@@ -329,13 +350,25 @@ func (r *reader) call(s script, c *syntax.CallExpr, timed []word, fed *syntax.Re
 		r.outer = append(outer, own...)
 	}
 	if scripted {
+		inner.notBash = notBash(words, s.notBash)
 		return r.run(words, inner, !named(words), depth)
 	}
 	inner, err = feed(s, fed)
 	if err != nil {
 		return err
 	}
+	inner.notBash = notBash(words, s.notBash)
 	return r.run(words, inner, may || !named(words), depth)
+}
+
+// notBash says whether what words hands a script to may be a shell other than Bash: any shell but
+// bash and rbash, and for eval and trap the one they are in, around.
+func notBash(words []word, around bool) bool {
+	if _, ok := shellArgs(words); !ok {
+		return around
+	}
+	name := knownAs(words[0].text)
+	return name != "bash" && name != "rbash"
 }
 
 // run adds what the shell words reads from inner. When it only may read it, or a word that names what
