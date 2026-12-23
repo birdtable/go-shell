@@ -23,8 +23,9 @@ func TestQuoteCmdStartsAProgramUnderEveryCharacter(t *testing.T) {
 	_, program := argvInAFolderCmdNeedsQuotesFor(t)
 	// A first word that starts with (, without a folder and with one, then each character a file name may hold and
 	// Quote does not refuse, letters and digits left out, alone and behind each of some built-in commands, which cmd
-	// does not all read alike; and each built-in's name alone. None of them does harm here or waits for a key.
-	builtins := []string{"ver", "echo", "cd", "dir", "rem", "set", "type", "title", "md", "rd"}
+	// does not all read alike; and each built-in's name alone. None of them does harm here or waits for a key. Each is
+	// named with its .exe and, but for a built-in's name alone, which runs the built-in, without it, for PATHEXT to find.
+	builtins := []string{"ver", "echo", "cd", "dir", "rem", "set", "type", "title", "md", "rd", "if", "for", "call"}
 	names := []string{`(a).exe`, `(a)\argv.exe`}
 	for _, b := range builtins {
 		names = append(names, b+".exe")
@@ -39,10 +40,15 @@ func TestQuoteCmdStartsAProgramUnderEveryCharacter(t *testing.T) {
 		}
 	}
 	for _, name := range names {
+		if bare := strings.TrimSuffix(name, ".exe"); !slices.Contains(builtins, bare) {
+			names = append(names, bare)
+		}
+	}
+	for _, name := range names {
 		t.Run(fmt.Sprintf("%x", name), func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			path := filepath.Join(dir, name)
+			path := filepath.Join(dir, strings.TrimSuffix(name, ".exe")+".exe")
 			if parent := filepath.Dir(path); parent != dir {
 				if err := os.Mkdir(parent, 0o700); err != nil {
 					t.Fatal(err)
