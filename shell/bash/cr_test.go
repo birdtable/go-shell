@@ -42,6 +42,7 @@ func TestCommandsGivesACarriageReturnAsBashHasIt(t *testing.T) {
 			[]string{"a|b\r\nc|d\r\ne|f\r\ng|h\r", "a|b\nc|d\ne|f\ng|h"},
 		},
 		{"lines that end in CR LF", "git pull\r\ngit push\r\n", []string{"git|pull\r", "git|push\r", "git|pull", push}},
+		{"lines that end in CR LF and a last one alone", "git pull\r\ngit push\r", []string{"git|pull\r", "git|push\r", "git|pull", push}},
 		{"a command that both readings give, once for each", "git push; git push; :\r", []string{push, push, ":\r", ":"}},
 		{
 			"assignments and a wrapper", "A=1\r sudo -u 'r\r' B=\"2\r\" git a\r",

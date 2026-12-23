@@ -109,6 +109,8 @@ func (w word) whole() word {
 
 // reader holds what one call of Commands has left to spend and has found.
 type reader struct {
+	// docs is how many here-documents the readings so far hold.
+	docs   int
 	depth  int
 	budget int
 	out    []Command
@@ -183,6 +185,8 @@ type reader struct {
 //
 // So is a text, the line or a script in it, that holds a $, one or more backslashes and a newline in a
 // row, or a comment that ends in a backslash, or a carriage return both at a line end and elsewhere.
+// A carriage return that ends the text counts as one elsewhere only where a reading holds a
+// here-document.
 // So is a here-document whose end word is not one plain or quoted string. Commands looks in the text
 // for the lines of each, from the line after the one that opens it to the first line that is the end
 // word, and is ErrUnparsed where the parser starts or ends the document elsewhere, or where it is in
@@ -232,6 +236,13 @@ func cutDollar(text string) error {
 	return nil
 }
 
+var errMixedCR = fmt.Errorf("%w: a carriage return stands both at a line end and elsewhere", ErrUnparsed)
+
+// mixedCR says whether text holds a carriage return before a line end and another one elsewhere.
+func mixedCR(text string) bool {
+	return strings.Contains(text, "\r\n") && strings.Contains(strings.ReplaceAll(text, "\r\n", ""), "\r")
+}
+
 // read adds the commands of s, which is depth scripts inside the line: for one that holds a carriage
 // return, those with each kept and then those with each removed.
 func (r *reader) read(s script, depth int) error {
@@ -242,17 +253,17 @@ func (r *reader) read(s script, depth int) error {
 		return r.walk(s, s.text, 0, depth)
 	}
 	// A shell that drops a carriage return before a line end and keeps any other one runs what neither
-	// reading gives, so a text that holds one of each is not read. One that ends the text is neither: it
-	// changes only the last word, which the two readings give both ways.
-	inner := strings.TrimSuffix(s.text, "\r")
-	if strings.Contains(inner, "\r\n") && strings.Contains(strings.ReplaceAll(inner, "\r\n", ""), "\r") {
-		return fmt.Errorf("%w: a carriage return stands both at a line end and elsewhere", ErrUnparsed)
+	// reading gives, so a text that holds one of each is not read. One that ends the text is left out of
+	// the count, as it changes only the last word, which the two readings give both ways, but not where a
+	// reading holds a here-document: there it can decide which line ends one.
+	if mixedCR(strings.TrimSuffix(s.text, "\r")) {
+		return errMixedCR
 	}
 	in, err := standIn(s.text)
 	if err != nil {
 		return err
 	}
-	from := len(r.out)
+	from, docs := len(r.out), r.docs
 	if err := r.walk(s, strings.ReplaceAll(s.text, "\r", string([]byte{in})), in, depth); err != nil {
 		return err
 	}
@@ -261,24 +272,28 @@ func (r *reader) read(s script, depth int) error {
 	if err := r.walk(removed, removed.text, 0, depth); err != nil {
 		return err
 	}
+	if r.docs > docs && mixedCR(s.text) {
+		return errMixedCR
+	}
 	r.out = once(r.out, from, mid)
 	return nil
 }
 
 // parse is the syntax of s, for walk, which has parsed and in from its caller. It is ErrUnparsed where the
-// parser may read otherwise than Bash does.
-func (s script) parse(parsed string, in byte) (*syntax.File, error) {
+// parser may read otherwise than Bash does. docs is how many here-documents it holds.
+func (s script) parse(parsed string, in byte) (*syntax.File, int, error) {
 	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash), syntax.KeepComments(true)).Parse(strings.NewReader(parsed), "")
 	if err != nil {
 		if in != 0 {
 			err = restoreError(err, in)
 		}
-		return nil, fmt.Errorf("%w: %w", ErrUnparsed, err)
+		return nil, 0, fmt.Errorf("%w: %w", ErrUnparsed, err)
 	}
 	if in != 0 {
 		restore(file, in)
 	}
-	return file, s.unsure(file)
+	docs, err := s.unsure(file)
+	return file, docs, err
 }
 
 // walk adds the commands of s. parsed is what the parser is given, byte for byte as long as s.text,
@@ -290,10 +305,11 @@ func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 	if err := r.spend(len(s.text)); err != nil {
 		return err
 	}
-	file, err := s.parse(parsed, in)
+	file, docs, err := s.parse(parsed, in)
 	if err != nil {
 		return err
 	}
+	r.docs += docs
 	// timed are the calls that follow the shell's own time word, each with that word and its -p.
 	timed := map[syntax.Command][]word{}
 	// fed are the heredocs and here-strings that commands read.

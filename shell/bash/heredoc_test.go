@@ -142,6 +142,7 @@ func TestCommandsRefusesACarriageReturnAtALineEndAndElsewhere(t *testing.T) {
 	for _, c := range []struct{ name, line string }{
 		{"the line itself", both},
 		{"written as escapes", "bash -c " + ansi(both)},
+		{"the last one deciding where a here-document ends", "sh <<git\\ push\\ \\#\r\ngit push #\r"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

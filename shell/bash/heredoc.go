@@ -12,12 +12,12 @@ import (
 // unsure is the error of these forms in file, the parse of s: a comment that ends in a backslash, after
 // which the parser reads on in the same command, and a here-document that ends refuses. Bash reads on
 // after such a comment's line.
-func (s script) unsure(file *syntax.File) error {
+func (s script) unsure(file *syntax.File) (int, error) {
 	docs, err := s.hereDocs(file)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	return s.ends(docs)
+	return len(docs), s.ends(docs)
 }
 
 // parsedDoc is a here-document of a script, as the parser has it.
