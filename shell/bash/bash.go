@@ -110,7 +110,9 @@ func (w word) whole() word {
 // reader holds what one call of Commands has left to spend and has found.
 type reader struct {
 	// docs is how many here-documents the readings so far hold.
-	docs   int
+	docs int
+	// reread is how many further readings of a script have been made.
+	reread int
 	depth  int
 	budget int
 	out    []Command
@@ -191,6 +193,37 @@ type reader struct {
 // for the lines of each, from the line after the one that opens it to the first line that is the end
 // word, and is ErrUnparsed where the parser starts or ends the document elsewhere, or where it is in
 // backquotes. So is one in a substitution with a line that starts with its end word and goes on to a ).
+//
+// A here-document in $(…), <(…) or >(…) is read where the substitution is closed after the document's
+// lines, and by the ) that a count of parentheses finds too, or where the count finds none. Where the
+// count closes it before that ) the line is ErrUnparsed. Where it closes it later, the line is read a
+// second time with all from the substitution's start to the count's ) taken for $(:), <(:) or >(:),
+// and is ErrUnparsed where that reading fails or gives a command, but the :, that the first does not.
+// The count goes from the substitution's start towards the end of the text and takes the lines of
+// here-documents as shell text. It passes over '…', $'…', "…", a backquote pair, a byte after a
+// backslash, and, where the substitution is not in "…", a comment: here a # after a blank or a
+// newline, with each backslash and newline taken out, up to the end of the first line that does not
+// end in a backslash. A "…" that holds a $(, ${ or $[ with a quote, a backslash or a comment in it, or
+// one not closed before the string's end, is not counted over, and the line is ErrUnparsed, as is one
+// whose counts or further readings would be too many.
+//
+// A substitution with a here-document that starts with a # is ErrUnparsed, whatever the count finds, and
+// so is one in "…" with a line that has a # and ends in a backslash.
+//
+// A <( or >( is counted both with its comments and without them. A here-document in a substitution is
+// read only where all around it is of these: a command's word, bare or in "…", an assignment's value, a
+// redirection's target or unquoted body, another $(…), <(…) or >(…), $((…)), the elements of a=(…),
+// [[…]], a case word or pattern, and the commands that hold commands. Anywhere else, as in ${…},
+// $[…], ((…)), a for ((…)) or an assignment's subscript, the line is ErrUnparsed, as is one with a $' in
+// a here-document of a substitution in the body of another.
+//
+// A '…' with a $(, ${, $[ or backquote, or a $'…' with an escape that may stand for one, is ErrUnparsed
+// where it is in a ${…} that is in "…", in the body of an unquoted here-document or in $((…)) or $[…], and
+// where it is in the offset or length of a ${…}. No shell's own rules but
+// Bash's are promised for a script that is read as Bash.
+//
+// In the body of a here-document with an unquoted end word, a $(, backquote or ${ that holds a
+// backslash before a line end or, under <<-, a line that starts with a tab, is ErrUnparsed.
 //
 // A line it cannot read is ErrUnparsed, and no command is returned with it.
 func Commands(line string, l Limits) ([]Command, error) {
@@ -281,19 +314,19 @@ func (r *reader) read(s script, depth int) error {
 
 // parse is the syntax of s, for walk, which has parsed and in from its caller. It is ErrUnparsed where the
 // parser may read otherwise than Bash does. docs is how many here-documents it holds.
-func (s script) parse(parsed string, in byte) (*syntax.File, int, error) {
+func (s script) parse(parsed string, in byte) (*syntax.File, int, *overrun, error) {
 	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash), syntax.KeepComments(true)).Parse(strings.NewReader(parsed), "")
 	if err != nil {
 		if in != 0 {
 			err = restoreError(err, in)
 		}
-		return nil, 0, fmt.Errorf("%w: %w", ErrUnparsed, err)
+		return nil, 0, nil, fmt.Errorf("%w: %w", ErrUnparsed, err)
 	}
 	if in != 0 {
 		restore(file, in)
 	}
-	docs, err := s.unsure(file)
-	return file, docs, err
+	docs, later, err := s.unsure(file)
+	return file, docs, later, err
 }
 
 // walk adds the commands of s. parsed is what the parser is given, byte for byte as long as s.text,
@@ -305,11 +338,12 @@ func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 	if err := r.spend(len(s.text)); err != nil {
 		return err
 	}
-	file, docs, err := s.parse(parsed, in)
+	file, docs, later, err := s.parse(parsed, in)
 	if err != nil {
 		return err
 	}
 	r.docs += docs
+	from := len(r.out)
 	// timed are the calls that follow the shell's own time word, each with that word and its -p.
 	timed := map[syntax.Command][]word{}
 	// fed are the heredocs and here-strings that commands read.
@@ -340,6 +374,9 @@ func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 		}
 		return err == nil
 	})
+	if err == nil && later != nil {
+		return r.again(s, parsed, in, depth, *later, from)
+	}
 	return err
 }
 

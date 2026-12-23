@@ -12,12 +12,13 @@ import (
 // unsure is the error of these forms in file, the parse of s: a comment that ends in a backslash, after
 // which the parser reads on in the same command, and a here-document that ends refuses. Bash reads on
 // after such a comment's line.
-func (s script) unsure(file *syntax.File) (int, error) {
+func (s script) unsure(file *syntax.File) (int, *overrun, error) {
 	docs, err := s.hereDocs(file)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	return len(docs), s.ends(docs)
+	later, err := s.ends(docs)
+	return len(docs), later, err
 }
 
 // parsedDoc is a here-document of a script, as the parser has it.
@@ -25,6 +26,12 @@ type parsedDoc struct {
 	r *syntax.Redirect
 	// inside is set for one in a substitution, and backquoted for one in backquotes at any depth.
 	inside, backquoted bool
+	// around are the substitutions it is in.
+	around []substitution
+	// elsewhere is set where a node around it is not one that reads allows.
+	elsewhere bool
+	// nested is set for one in a substitution in the body of another here-document.
+	nested bool
 }
 
 // hereDocs is the here-documents of file in the order of their words, or the error of a comment in it
@@ -46,6 +53,10 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, error) {
 			if strings.HasSuffix(strings.TrimRight(line, "\r"), `\`) {
 				err = fmt.Errorf("%w: a comment ends in a backslash", ErrUnparsed)
 			}
+		case *syntax.SglQuoted:
+			if runsInQuotes(n, around) {
+				err = fmt.Errorf("%w: a '…' with a $(, ${, $[ or backquote in a quoted ${…}, or a $'…' with an escape that may stand for one; write the default without the single quotes, or set it in a line before", ErrUnparsed)
+			}
 		case *syntax.Redirect:
 			if n.Op == syntax.Hdoc || n.Op == syntax.DashHdoc {
 				docs = append(docs, inSubstitutions(n, around))
@@ -58,34 +69,110 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, error) {
 	return docs, err
 }
 
+// runsInQuotes says whether q, the last of around, may be no quoting to Bash, so that it runs what q
+// holds: q is in a ${…} that is in "…", in the lines of a here-document or in arithmetic, or is in the
+// offset or length of one.
+func runsInQuotes(q *syntax.SglQuoted, around []syntax.Node) bool {
+	if !startsCommand(q) {
+		return false
+	}
+	// quoted is set where '…' in a ${…} does not quote, and runs where q is in such a one.
+	quoted, runs := false, false
+	for i, a := range around[:len(around)-1] {
+		switch a := a.(type) {
+		case *syntax.DblQuoted, *syntax.ArithmExp:
+			quoted = true
+		case *syntax.Redirect:
+			quoted = quoted || a.Hdoc != nil && around[i+1] == syntax.Node(a.Hdoc)
+		case *syntax.ParamExp:
+			runs = runs || quoted || a.Slice != nil && slices.Contains([]syntax.Node{a.Slice.Offset, a.Slice.Length}, around[i+1])
+		case *syntax.CmdSubst, *syntax.ProcSubst:
+			quoted, runs = false, false
+		}
+	}
+	return runs
+}
+
+// startsCommand says whether q holds what can run a command where q is not quoting: a $(, ${, $[ or
+// backquote, with each backslash and newline taken out, or in $'…' an escape that may stand for one.
+func startsCommand(q *syntax.SglQuoted) bool {
+	text := strings.ReplaceAll(q.Value, "\\\n", "")
+	if strings.Contains(text, "`") || strings.Contains(text, "$(") || strings.Contains(text, "${") || strings.Contains(text, "$[") {
+		return true
+	}
+	for i := 0; q.Dollar && i+1 < len(text); i++ {
+		if text[i] == '\\' && strings.IndexByte("xuU01234567c", text[i+1]) >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // inSubstitutions is r with what the nodes around it say of it.
 func inSubstitutions(r *syntax.Redirect, around []syntax.Node) parsedDoc {
 	d := parsedDoc{r: r}
-	for _, a := range around {
+	// quoted is set from a "…" to the next substitution in it.
+	quoted := false
+	for i, a := range around {
+		d.elsewhere = d.elsewhere || (i+1 < len(around) && !reads(a, around[i+1]))
 		switch a := a.(type) {
+		case *syntax.DblQuoted:
+			quoted = true
+		case *syntax.Redirect:
+			if i+1 < len(around) && a.Hdoc != nil && around[i+1] == syntax.Node(a.Hdoc) {
+				d.nested = true
+			}
 		case *syntax.CmdSubst:
 			d.inside, d.backquoted = true, d.backquoted || a.Backquotes
+			d.around = append(d.around, substitution{int(a.Left.Offset()) + len("$("), int(a.Right.Offset()), quoted, false})
+			quoted = false
 		case *syntax.ProcSubst:
 			d.inside = true
+			d.around = append(d.around, substitution{int(a.OpPos.Offset()) + len("<("), int(a.Rparen.Offset()), quoted, true})
+			quoted = false
 		}
 	}
 	return d
 }
 
+// reads says whether a here-document is read in a substitution that n is around, under being the next
+// node towards it. A node that is not named here is one in which none is.
+func reads(n, under syntax.Node) bool {
+	switch n := n.(type) {
+	case *syntax.File, *syntax.Stmt, *syntax.CallExpr, *syntax.DeclClause, *syntax.BinaryCmd,
+		*syntax.Subshell, *syntax.Block, *syntax.IfClause, *syntax.WhileClause, *syntax.ForClause,
+		*syntax.FuncDecl, *syntax.CaseClause, *syntax.CaseItem, *syntax.TestClause, *syntax.BinaryTest,
+		*syntax.UnaryTest, *syntax.ParenTest, *syntax.ArrayExpr, *syntax.Redirect, *syntax.Word,
+		*syntax.DblQuoted, *syntax.CmdSubst, *syntax.ProcSubst, *syntax.BinaryArithm,
+		*syntax.UnaryArithm, *syntax.ParenArithm:
+		return true
+	case *syntax.ArithmExp:
+		return !n.Bracket
+	case *syntax.Assign:
+		return under != syntax.Node(n.Index)
+	case *syntax.ArrayElem:
+		return under != syntax.Node(n.Index)
+	}
+	return false
+}
+
 // ends is the error of a here-document of docs that is in backquotes, has an end word that is not one
-// plain or quoted string, or that the parser does not start and end where a search of the text does.
-func (s script) ends(docs []parsedDoc) error {
+// plain or quoted string, or that the parser does not start and end where a search of the text does;
+// of a substitution around one that a count of its parentheses does not end where the parser does; and
+// of a substitution in the body of one that joined lines or tabs change.
+func (s script) ends(docs []parsedDoc) (*overrun, error) {
 	// after is, for the start of the line after an opening one, where the next of its documents starts.
 	after := map[int]int{}
+	count := newCounter(s.text)
 	for _, doc := range docs {
 		// Bash takes a backslash off some pairs in backquotes before it reads what is in them.
 		if doc.backquoted {
-			return fmt.Errorf("%w: a here-document is in backquotes", ErrUnparsed)
+			return nil, fmt.Errorf("%w: a here-document is in backquotes", ErrUnparsed)
 		}
 		r := doc.r
 		end, quoted, plain := endWord(r.Word)
 		if !plain {
-			return fmt.Errorf("%w: a here-document's end word is not one plain or quoted string", ErrUnparsed)
+			return nil, fmt.Errorf("%w: a here-document's end word is not one plain or quoted string", ErrUnparsed)
 		}
 		word := int(r.Word.End().Offset())
 		line := nextLine(s.text, word)
@@ -96,11 +183,14 @@ func (s script) ends(docs []parsedDoc) error {
 		d := hereDoc{text: s.text, end: end, joins: !quoted, tabs: r.Op == syntax.DashHdoc, inside: doc.inside}
 		from, to, found := d.find(start)
 		if !found || !d.parsedAt(r, word, start, from, to) {
-			return fmt.Errorf("%w: a here-document may not end where it is read to", ErrUnparsed)
+			return nil, fmt.Errorf("%w: a here-document may not end where it is read to", ErrUnparsed)
 		}
 		after[line] = min(to+1, len(s.text))
+		if err := count.document(doc, from, s.text[start:from], !quoted); err != nil {
+			return nil, err
+		}
 	}
-	return nil
+	return count.later, nil
 }
 
 // hereDoc is what the search for the end of one here-document of text goes by.
