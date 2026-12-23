@@ -159,3 +159,19 @@ func refused(t *testing.T, line string) {
 		t.Errorf("%q: %+v, %v, want ErrUnparsed", line, cmds, err)
 	}
 }
+
+// What it costs when this fails: Bash joins the lines of a body before it reads them, so it runs a command
+// that the caller's guard never sees.
+func TestCommandsRefusesASubstitutionOpenedOverAJoinedLineInABody(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, line string }{
+		{"a $( cut after the $", "cat <<E\n$\\\n(echo RAN >&2)\nE\n"},
+		{"a ${ cut after the $", "cat <<E\n$\\\n{y-$(echo RAN >&2)}\nE\n"},
+		{"under <<-, a tab before the (", "cat <<-E\n\t$\\\n\t(echo RAN >&2)\nE\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			refused(t, c.line)
+		})
+	}
+}
