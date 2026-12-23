@@ -212,6 +212,9 @@ func TestCommandsRefusesACommandInSingleQuotesInAQuotedExpansion(t *testing.T) {
 		{"the same with #", "y=1; : \"${y#'$(echo RAN >&2)'}\"\n"},
 		{"the same in the lines of a here-document", ": <<F\n${y-'$(echo RAN >&2)'}\nF\n"},
 		{"the same with the $ cut from the ( by a joined line", ": \"${y-'$\\\n(echo RAN >&2)'}\"\n"},
+		{"a command in quotes in the offset of a part", "x=abc; : ${x:'$(echo RAN >&2)'}\n"},
+		{"the same in the length", "x=abc; : ${x:0:'$(echo RAN >&2)'}\n"},
+		{"a command behind an escape in $'…' in a quoted default", ": \"${y:-$'\\x24(echo RAN >&2)'}\"\n"},
 		{"the same in arithmetic", ": $(( ${y-'$(echo RAN >&2)'} ))\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
