@@ -15,10 +15,10 @@ const (
 // Prefix is one assignment or one wrapper that stood before a command and is not in its Words.
 type Prefix struct {
 	Kind PrefixKind
-	// Words are an assignment's one word, NAME=value, or a wrapper's name, its options, their values
-	// and timeout's duration, with their quotes removed, as Command.Words are. The words env -S makes
-	// stand in place of the option and its string: its options are among env's words, and its
-	// assignments are entries of their own.
+	// Words are an assignment's one word, NAME=value, or a wrapper's name, its options, their values,
+	// the word run after sudo's options and timeout's duration, with their quotes removed, as
+	// Command.Words are. The words env -S makes stand in place of the option and its string: its
+	// options are among env's words, and its assignments are entries of their own.
 	Words []string
 	// Literal is false when a word holds something the shell expands, as Command.Literal is.
 	Literal bool

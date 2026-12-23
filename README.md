@@ -20,6 +20,7 @@ Quote commands for any shell, and see what a Bash line will really run.
 - One line that both cmd and PowerShell read the same way, for when you don't know which your user has.
 - Quoting for POSIX shells, PowerShell 5.1 and 7, cmd, and Git Bash or MSYS2.
 - Git Bash's paths to Windows paths and back, from text alone, with "not placed" as an answer.
+- Which dialect a shell reads, from its program's name, with a shell there is no dialect for told apart from a name that is no shell known here.
 - You get an error, not a broken line, when no quoting can carry an argument.
 - Hidden characters are rejected, so people see everything they paste.
 - `Split` reads a quoted POSIX or PowerShell line back into its arguments.

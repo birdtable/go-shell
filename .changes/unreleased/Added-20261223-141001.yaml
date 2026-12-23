@@ -1,0 +1,3 @@
+kind: Added
+body: shell's LocalSystem is the System of this machine, and Relative says whether a shell reads a path from its folder. SystemPath's doc says how a ".." after a link is read.
+time: 2026-12-23T14:10:01Z

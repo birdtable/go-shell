@@ -1,0 +1,3 @@
+kind: Fixed
+body: task ci and task release run go mod verify first and alone, so it reads no module cache that another check still writes.
+time: 2026-12-23T14:10:03Z
