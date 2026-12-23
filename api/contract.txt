@@ -43,4 +43,4 @@ shell/bash	TestCommandsRemovesQuotesAndMarksExpansions	all	Commands gives words 
 shell/bash	TestCommandsStripsWrappersAndTheirOptions	all	Commands leaves out leading assignments and the wrappers it names, with their options and values.
 shell/bash	TestCommandsTakesOffSudosRun	all	The word run after sudo's options is taken off with sudo, and after -- it is the command.
 shell/bash	TestCommandsTakesQuotedTextAndHeredocsAsData	all	Commands takes a quoted string, a comment and the text of a heredoc that feeds no shell as data.
-shell/bash	TestEveryShellCommandsReadsIsAShellToProgramDialect	all	Every shell whose -c script Commands reads is, to ProgramDialect, a shell and not 0 with a nil error.
+shell/bash	TestEveryShellCommandsReadsIsAShellToProgramDialect	all	Every shell whose -c script Commands reads is a POSIX shell to ProgramDialect, and every POSIX name of ProgramDialect, busybox under any name of its own among them, has its script read or is listed with a reason.

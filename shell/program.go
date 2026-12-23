@@ -26,6 +26,8 @@ var errSystem = errors.New("shell: unknown system")
 // Under WSL the System is SystemUnix and cmd, powershell and wsl still start the Windows shells, though each is no
 // shell known here. The first word of busybox is an applet, so its -c is not always the -c of sh.
 //
+// A login shell's name with a dash before it, as a process list shows it, as -bash, is no shell known here.
+//
 // A System that is neither of the two is an error. The answer is by name, and any program can take any name, so a
 // guard must not rest on it alone.
 func ProgramDialect(s System, program string) (Dialect, error) {

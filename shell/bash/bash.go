@@ -140,7 +140,7 @@ type reader struct {
 // (f() { git push; }; GIT_DIR=x f), so a guard reads the Prefixes of every command of the line.
 //
 // The script of sh, bash, zsh, dash, ksh, ksh93, rbash, ash or mksh
-// (or busybox sh) with -c, the words of eval, and the action of trap, are read as Bash in turn, and
+// (or sh of busybox, under any name that starts so, as busybox64u) with -c, the words of eval, and the action of trap, are read as Bash in turn, and
 // their commands take the place of that command. Where a word that names what reads the script is not
 // literal, the shell's or eval's or trap's, or busybox's or its applet's, as in $x/bash -c ls, the
 // command is given as its own words too, and no command of the script is literal.
@@ -393,7 +393,7 @@ func (r *reader) run(words []word, inner script, may bool, depth int) error {
 // named says whether the words that name what reads a script are literal: the first, and behind
 // busybox the applet.
 func named(words []word) bool {
-	return words[0].literal && (knownAs(words[0].text) != "busybox" || words[1].literal)
+	return words[0].literal && (!busybox(knownAs(words[0].text)) || words[1].literal)
 }
 
 // add adds the command words, whose own entries are own, behind those of the script it is in.
@@ -458,13 +458,15 @@ func joined(words []word) script {
 	return script{text: b.String(), expanded: expanded}
 }
 
+func busybox(name string) bool { return strings.HasPrefix(name, "busybox") }
+
 // shellArgs are the arguments of the shell words runs, if it runs one.
 func shellArgs(words []word) ([]word, bool) {
-	switch knownAs(words[0].text) {
+	switch name := knownAs(words[0].text); name {
 	case "sh", "bash", "zsh", "dash", "ksh", "ksh93", "rbash", "ash", "mksh":
 		return words[1:], true
-	case "busybox":
-		if len(words) > 1 {
+	default:
+		if busybox(name) && len(words) > 1 {
 			switch knownAs(words[1].text) {
 			case "sh", "ash", "bash":
 				return words[2:], true
