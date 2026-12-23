@@ -70,26 +70,34 @@ func inSubstitutions(r *syntax.Redirect, around []syntax.Node) parsedDoc {
 	d := parsedDoc{r: r}
 	// quoted is set from a "…" to the next substitution in it.
 	quoted := false
+	// inner is set from what an opening may stand in without Bash reading the comments after it.
+	inner := false
 	for i, a := range around {
 		switch a := a.(type) {
 		case *syntax.DblQuoted:
 			quoted = true
 		case *syntax.ParamExp:
+			inner = true
 			d.closers += "}"
+		case *syntax.ArithmCmd:
+			inner = true
 		case *syntax.ArithmExp:
+			inner = true
 			if a.Bracket {
 				d.closers += "]"
 			}
 		case *syntax.Redirect:
-			d.nested = d.nested || (i+1 < len(around) && a.Hdoc != nil && around[i+1] == syntax.Node(a.Hdoc))
+			if i+1 < len(around) && a.Hdoc != nil && around[i+1] == syntax.Node(a.Hdoc) {
+				d.nested, inner = true, true
+			}
 		case *syntax.CmdSubst:
 			d.inside, d.backquoted = true, d.backquoted || a.Backquotes
-			d.around = append(d.around, substitution{int(a.Left.Offset()) + len("$("), int(a.Right.Offset()), quoted})
-			quoted = false
+			d.around = append(d.around, substitution{int(a.Left.Offset()) + len("$("), int(a.Right.Offset()), quoted, inner})
+			quoted, inner = false, true
 		case *syntax.ProcSubst:
 			d.inside = true
-			d.around = append(d.around, substitution{int(a.OpPos.Offset()) + len("<("), int(a.Rparen.Offset()), quoted})
-			quoted = false
+			d.around = append(d.around, substitution{int(a.OpPos.Offset()) + len("<("), int(a.Rparen.Offset()), quoted, inner})
+			quoted, inner = false, true
 		}
 	}
 	return d
@@ -125,7 +133,7 @@ func (s script) ends(docs []parsedDoc) (*overrun, error) {
 			return nil, fmt.Errorf("%w: a here-document may not end where it is read to", ErrUnparsed)
 		}
 		after[line] = min(to+1, len(s.text))
-		if err := count.document(doc, from, s.text[from:to], !quoted); err != nil {
+		if err := count.document(doc, from, s.text[start:from], !quoted); err != nil {
 			return nil, err
 		}
 	}

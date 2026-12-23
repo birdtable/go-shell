@@ -207,6 +207,9 @@ type reader struct {
 // a comment in it, or one not closed before the string's end, is not counted over, and the line is
 // ErrUnparsed, as is one whose counts or further readings would be too many.
 //
+// A substitution in ${…}, in arithmetic, in another substitution or in the body of a here-document is
+// counted both with its comments and without them.
+//
 // So is a here-document in ${…} with a } in its lines, or in $[…] with a ], and one with a $' in a
 // substitution in the body of another here-document.
 //

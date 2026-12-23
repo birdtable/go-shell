@@ -48,7 +48,6 @@ func TestCommandsRefusesASubstitutionWhoseEndACountPutsElsewhere(t *testing.T) {
 		{"a subshell around it", "(x=$(cat <<'E'\n( zz\nE\n)\necho RAN)\n"},
 		{"a later case pattern", substituted("( zz", "case a in a)\necho RAN\n;; esac\n")},
 		{"a later here-document", substituted("( zz", "cat <<'F'\n)\necho RAN\nF\n")},
-		{"a later expansion", substituted("( zz", ": ${y%)}\necho RAN\n")},
 		{"a stray ) later", substituted("( zz", "echo RAN )\n")},
 		{"a later comment with a quote", substituted("it's zz", "# ' ) ; echo RAN\n")},
 		{"a later string with a quote", substituted("it's zz", ": \"' ) ; echo RAN #\"\n")},
@@ -64,6 +63,9 @@ func TestCommandsRefusesASubstitutionWhoseEndACountPutsElsewhere(t *testing.T) {
 		{"a } in a document in an expansion", ": ${x:-$(: <<'E'\n}\necho RAN\nE\n)}\n"},
 		{"a } in a document in a quoted expansion", ": \"${x:-$(: <<'E'\n}\"\necho RAN\nE\n)}\"\n"},
 		{"a ] in a document in $[", ": $[1+$(: <<'E'\n]\necho RAN\nE\necho 1)]\n"},
+		{"a comment in a substitution in another", "x=$(echo $(: <<'E'\n# ) )\necho RAN\nE\n))\n"},
+		{"a comment's sign after the opening in a body", ": <<F\n$(# ) $(echo RAN >&2)\n: <<'E'\nx\nE\n)\nF\n"},
+		{"a [ in $[ in quotes", "x=$(: <<'E'\n\"$[ [ ] \" '\"] \" ) #'\necho RAN\nE\n)\n"},
 		{"a quote, then a quoted )", message("it's done") + " && echo 'a)'"},
 		{"more further readings than are made", strings.Repeat(message("it's")+" && ", 39) + message("it's")},
 	} {
@@ -92,6 +94,7 @@ func TestCommandsReadsASubstitutionThatEndsWhereItIsRead(t *testing.T) {
 		name, line string
 		want       []string
 	}{
+		{"a ) in a later expansion", substituted("( zz", ": ${y%)}"+echo+"\n"), []string{"cat", ":|${y%)}", "echo|RAN"}},
 		{"balanced parentheses", substituted("(b) zz"+echo, after), plain},
 		{"a ) in single quotes", substituted("zz ')' zz"+echo, after), plain},
 		{"a ) in double quotes", substituted(`zz ")" zz`+echo, after), plain},
