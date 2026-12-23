@@ -160,7 +160,8 @@ type reader struct {
 // words.
 //
 // A carriage return is an ordinary byte of its word, as Bash on Linux and macOS has it: a line end
-// does not take it, and it is no blank. Git for Windows' Bash drops each one it reads. So a line, or a
+// does not take it, and it is no blank. Git for Windows' Bash drops each one it reads, at a line's end,
+// inside a line, in quotes and in a here-document's delimiter (measured with 2.56.1). So a line, or a
 // script in it, that holds one gives the commands of both readings, those that keep it first, and a
 // guard reads them all: one equal in every field is given once, so a caller must not count the commands
 // or take the last as the line's last. It is ErrUnparsed when either reading is, so a script file whose
