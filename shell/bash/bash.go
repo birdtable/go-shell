@@ -219,7 +219,7 @@ type reader struct {
 //
 // A '…' with a $(, ${, $[ or backquote, or a $'…' with an escape that may stand for one, is ErrUnparsed
 // where it is in a ${…} that is in "…", in the body of an unquoted here-document or in $((…)) or $[…], and
-// where it is in the offset or length of a ${…}: Bash may run what it holds. No shell's own rules but
+// where it is in the offset or length of a ${…}. No shell's own rules but
 // Bash's are promised for a script that is read as Bash.
 //
 // In the body of a here-document with an unquoted end word, a $(, backquote or ${ that holds a

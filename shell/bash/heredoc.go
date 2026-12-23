@@ -55,7 +55,7 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, error) {
 			}
 		case *syntax.SglQuoted:
 			if runsInQuotes(n, around) {
-				err = fmt.Errorf("%w: a '…' that Bash may not read as quotes holds what can run a command; write the default without the single quotes, or set it in a line before", ErrUnparsed)
+				err = fmt.Errorf("%w: a '…' with a $(, ${, $[ or backquote in a quoted ${…}, or a $'…' with an escape that may stand for one; write the default without the single quotes, or set it in a line before", ErrUnparsed)
 			}
 		case *syntax.Redirect:
 			if n.Op == syntax.Hdoc || n.Op == syntax.DashHdoc {
