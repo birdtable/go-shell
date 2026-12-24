@@ -101,15 +101,10 @@ func evaluates(words []word) error {
 	args := words[1:]
 	var found bool
 	switch words[0].text {
-	case "let":
+	case "let", "unset":
 		found = slices.ContainsFunc(args, anywhere)
 	case "declare", "typeset", "local", "export":
 		found = slices.ContainsFunc(args, word.inName) || valuesEvaluated(words) && slices.ContainsFunc(args, anywhere)
-	case "unset":
-		// Under -f and -n a word names a function or a reference, and nothing in it is expanded.
-		names := operands(args, "")
-		written := slices.DeleteFunc(slices.Clone(args[:len(args)-len(names)]), func(w word) bool { return !w.literal })
-		found = !hasOption(written, "fn") && slices.ContainsFunc(names, anywhere)
 	case "read":
 		found = slices.ContainsFunc(operands(args, "adinNptu"), anywhere)
 	case "getopts":
