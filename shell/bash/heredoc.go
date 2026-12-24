@@ -33,8 +33,8 @@ type parsedDoc struct {
 	nested bool
 }
 
-// hereDocs is the here-documents of file in the order of their words and the substitutions in "…" that
-// hold a comment, or the error of a comment in it that ends in a backslash.
+// hereDocs is the here-documents of file in the order of their words and the substitutions to count
+// for a comment in them, or the error of a comment in it that ends in a backslash.
 func (s script) hereDocs(file *syntax.File) ([]parsedDoc, []substitution, error) {
 	var docs []parsedDoc
 	var commented []substitution
@@ -58,7 +58,7 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, []substitution, error)
 		switch n := n.(type) {
 		case *syntax.Comment:
 			hashes = append(hashes, n.Hash.Offset())
-			commented = append(commented, quotedAround(around)...)
+			commented = append(commented, s.countedAround(around, int(n.Hash.Offset()))...)
 			line, _, _ := strings.Cut(s.text[n.Hash.Offset():], "\n")
 			if strings.HasSuffix(strings.TrimRight(line, "\r"), `\`) {
 				err = fmt.Errorf("%w: a comment ends in a backslash", ErrUnparsed)
@@ -80,16 +80,19 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, []substitution, error)
 	return docs, commented, err
 }
 
-// quotedAround is the substitutions in "…" among around, each marked as counted for a comment in it.
-func quotedAround(around []syntax.Node) []substitution {
-	var quoted []substitution
+// countedAround is the substitutions among around that are counted for the comment whose # is at at, each
+// marked as such: those in "…", each <( and >(, and, where an operator stands right before the #, each $(.
+func (s script) countedAround(around []syntax.Node, at int) []substitution {
+	before := joinedBefore(s.text, at)
+	glued := before != "" && strings.IndexByte(";&|()<>", before[len(before)-1]) >= 0
+	var counted []substitution
 	for _, in := range inSubstitutions(nil, around).around {
-		if in.quoted && !in.process {
+		if in.quoted || in.process || glued && strings.HasSuffix(s.text[:in.open], "$(") {
 			in.comment = true
-			quoted = append(quoted, in)
+			counted = append(counted, in)
 		}
 	}
-	return quoted
+	return counted
 }
 
 // singleRuns is the error of n, a '…' or a $'…' inside around, where what it holds may run.

@@ -235,9 +235,10 @@ type reader struct {
 // pattern of a #, ##, %, %%, / or // there, as in $(( ${price//\$/} * 100 )): write p=${price//\$/} in a
 // line before, then $(( p * 100 )). So is a # that stands right after a quoted part, a substitution, an
 // expansion or the = of an element of a=(…), and that the parser takes to start a comment. So is a $'…' with
-// one of those in a substitution that is in a ${…} in "…" or in the lines of a here-document. A substitution in "…" that holds a comment
-// has the two counts of one with a here-document, so that a parenthesis in a comment does not move its end:
-// take the comment out of the substitution, or balance its parentheses. So is a $( with a #
+// one of those in a substitution that is in a ${…} in "…" or in the lines of a here-document. A substitution in "…" that holds a comment,
+// a <( or >( that holds one, and a $( with one right after an operator, with no blank, have the two counts of
+// one with a here-document, so that a parenthesis in a comment does not move the end: take the comment out of
+// the substitution, or balance its parentheses. So is a $( with a #
 // right after it: put a blank or a line end after the $(. So is a quoted or escaped $ or backquote inside
 // the […] of a word that Bash evaluates again: of let, of a comparison or -v in [[ ]], of test -v, printf -v,
 // read, declare, typeset, local, export, getopts and wait -p, and in a value under declare -i or -n, also

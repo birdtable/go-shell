@@ -23,7 +23,7 @@ type substitution struct {
 // refused is the error of s where a count and the parser do not agree on its end.
 func (s substitution) refused() error {
 	if s.comment {
-		return fmt.Errorf("%w: a substitution in \"…\" with a comment may not end where it is read to; take the comment out of it, or balance the comment's parentheses", ErrUnparsed)
+		return fmt.Errorf("%w: a substitution with a comment may not end where it is read to; take the comment out of it, or balance the comment's parentheses", ErrUnparsed)
 	}
 	return fmt.Errorf("%w: a substitution with a here-document may not end where it is read to"+passAFile, ErrUnparsed)
 }

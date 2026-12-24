@@ -350,6 +350,36 @@ func TestCommandsRefusesACommentThatMovesTheEndOfAQuotedSubstitution(t *testing.
 	}
 }
 
+func TestCommandsRefusesACommentThatMovesTheEndAfterAnOperator(t *testing.T) {
+	t.Parallel()
+	const moved = "#)$(echo RAN >&2\n)\n"
+	for _, c := range []struct{ name, line string }{
+		{"after ;", "x=$(:;" + moved},
+		{"after &", "x=$(:&" + moved},
+		{"after &&", "x=$(:&&" + moved},
+		{"after |", "x=$(:|" + moved},
+		{"after ||", "x=$(:||" + moved},
+		{"after |&", "x=$(:|&" + moved},
+		{"after )", "x=$( (:)" + moved},
+		{"after ; and a joined line", "x=$(:;\\\n" + moved},
+		{"after the opening of <(", ": <(" + moved},
+		{"after the opening of >(", ": >(" + moved},
+		{"after ; and a blank in <(", ": <(:; " + moved},
+		{"on its own line in >(", ": >(\n" + moved},
+		{"where no shell runs it", "x=$(case a in a) :;;#) ; echo RAN >&2\n;; esac\n)\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			refused(t, c.line)
+		})
+	}
+	for _, line := range []string{"x=$(:;# (one)\n)\n", "x=$(:; # 1)\n)\n", "x=$(:\n# 1)\n)\n", ": <(: # (one)\n)\n", ": >(\n# a note\n:\n)\n"} {
+		if _, err := bash.Commands(line, bash.Limits{}); err != nil {
+			t.Errorf("%q: %v", line, err)
+		}
+	}
+}
+
 // Ordinary texts that are refused, each beside the same text without what refuses it.
 func TestCommandsRefusesSomeOrdinaryTexts(t *testing.T) {
 	t.Parallel()
