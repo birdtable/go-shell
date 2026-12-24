@@ -98,7 +98,7 @@ func (r *reader) unwrap(words []word) ([]word, []Prefix, error) {
 		name := knownAs(words[0].text)
 		w, ok := wrapperNamed(name)
 		if !ok {
-			return words, taken, nil
+			return words, taken, evaluates(words)
 		}
 		off, rest, err := r.after(name, w, words)
 		if err != nil {

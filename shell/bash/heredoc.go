@@ -13,11 +13,11 @@ import (
 // which the parser reads on in the same command, and a here-document that ends refuses. Bash reads on
 // after such a comment's line. last is as ends gives it.
 func (s script) unsure(file *syntax.File) (last int, later []overrun, err error) {
-	docs, err := s.hereDocs(file)
+	docs, commented, err := s.hereDocs(file)
 	if err != nil {
 		return 0, nil, err
 	}
-	return s.ends(docs)
+	return s.ends(docs, commented)
 }
 
 // parsedDoc is a here-document of a script, as the parser has it.
@@ -33,10 +33,11 @@ type parsedDoc struct {
 	nested bool
 }
 
-// hereDocs is the here-documents of file in the order of their words, or the error of a comment in it
-// that ends in a backslash.
-func (s script) hereDocs(file *syntax.File) ([]parsedDoc, error) {
+// hereDocs is the here-documents of file in the order of their words and the substitutions to count
+// for a comment in them, or the error of a comment in it that ends in a backslash.
+func (s script) hereDocs(file *syntax.File) ([]parsedDoc, []substitution, error) {
 	var docs []parsedDoc
+	var commented []substitution
 	var err error
 	// around are the nodes that hold the one visited, and it.
 	var around []syntax.Node
@@ -57,14 +58,13 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, error) {
 		switch n := n.(type) {
 		case *syntax.Comment:
 			hashes = append(hashes, n.Hash.Offset())
+			commented = append(commented, s.countedAround(around, int(n.Hash.Offset()))...)
 			line, _, _ := strings.Cut(s.text[n.Hash.Offset():], "\n")
 			if strings.HasSuffix(strings.TrimRight(line, "\r"), `\`) {
 				err = fmt.Errorf("%w: a comment ends in a backslash", ErrUnparsed)
 			}
 		case *syntax.SglQuoted:
-			if runsInQuotes(n, around) {
-				err = fmt.Errorf("%w: a '…' with a $(, ${, $[ or backquote in a quoted ${…}, or a $'…' with an escape that may stand for one; write the default without the single quotes, or set it in a line before", ErrUnparsed)
-			}
+			err = cmp.Or(singleRuns(n, around), err)
 		case *syntax.Redirect:
 			if n.Op == syntax.Hdoc || n.Op == syntax.DashHdoc {
 				docs = append(docs, inSubstitutions(n, around))
@@ -77,18 +77,52 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, error) {
 	}
 	// Bash reads them in the order of their words, which the walk does not keep.
 	slices.SortFunc(docs, func(a, b parsedDoc) int { return cmp.Compare(a.r.Word.End().Offset(), b.r.Word.End().Offset()) })
-	return docs, err
+	return docs, commented, err
+}
+
+// countedAround is the substitutions among around that are counted for the comment whose # is at at, each
+// marked as such: those in "…", each <( and >(, and, where an operator stands right before the #, each $(.
+func (s script) countedAround(around []syntax.Node, at int) []substitution {
+	before := joinedBefore(s.text, at)
+	glued := before != "" && strings.IndexByte(";&|()<>", before[len(before)-1]) >= 0
+	var counted []substitution
+	for _, in := range inSubstitutions(nil, around).around {
+		if in.quoted || in.process || glued && strings.HasSuffix(s.text[:in.open], "$(") {
+			in.comment = true
+			counted = append(counted, in)
+		}
+	}
+	return counted
+}
+
+// singleRuns is the error of n, a '…' or a $'…' inside around, where what it holds may run.
+func singleRuns(n *syntax.SglQuoted, around []syntax.Node) error {
+	if runsInSubstitution(n, around) {
+		return fmt.Errorf("%w: a $'…' with a $(, ${, $[ or backquote, or an escape that may stand for one, in a substitution in a quoted ${…} or in a here-document; set it in a variable in a line before", ErrUnparsed)
+	}
+	if runsInQuotes(n, around) {
+		return fmt.Errorf("%w: a '…' with a $(, ${, $[ or backquote in a quoted ${…}, or a $'…' with an escape that may stand for one; write the default without the single quotes, or set it in a line before", ErrUnparsed)
+	}
+	return nil
 }
 
 // hashAfterPart is the error of a comment of s, its # at one of hashes, that starts where one of ends
 // is, the ends of the parts of words.
 func (s script) hashAfterPart(hashes []uint, ends map[uint]bool) error {
 	for _, at := range hashes {
+		// = is no metacharacter, so a # right after it is more of the word: the parser reads a comment there
+		// after the = of an element of a=(…).
+		if strings.HasSuffix(joinedBefore(s.text, int(at)), "=") {
+			return errGluedHash
+		}
+		if strings.HasSuffix(joinedBefore(s.text, int(at)), "$(") {
+			return errOpeningHash
+		}
 		// Bash takes a # that follows a word with no blank as more of the word.
 		// The parser may put the end of a part among the joined lines that follow it.
 		for end := len(joinedBefore(s.text, int(at))); end <= int(at); end++ {
 			if ends[uint(end)] {
-				return fmt.Errorf("%w: a # right after a quoted part or a substitution is read as a comment; write a blank before the #, or quote it", ErrUnparsed)
+				return errGluedHash
 			}
 		}
 	}
@@ -131,6 +165,10 @@ func arithmetic(n syntax.Node) []syntax.ArithmExpr {
 	}
 	return slices.DeleteFunc(parts, func(x syntax.ArithmExpr) bool { return x == nil })
 }
+
+var errOpeningHash = fmt.Errorf("%w: a $( with a # right after it; put a blank or a line end after the $(", ErrUnparsed)
+
+var errGluedHash = fmt.Errorf("%w: a # right after a quoted part, a substitution or the = of an array element is read as a comment; write a blank before the #, or quote it", ErrUnparsed)
 
 var errArithmetic = fmt.Errorf("%w: arithmetic or a subscript has a quoted or escaped $ or backquote; set it in a variable in a line before, a key too: then m[\"$k\"]", ErrUnparsed)
 
@@ -180,6 +218,32 @@ func runsInQuotes(q *syntax.SglQuoted, around []syntax.Node) bool {
 	return runs
 }
 
+// runsInSubstitution says whether q, the last of around, is a $'…' that Bash may end elsewhere and so run
+// what it holds: it is in a substitution that is in a ${…} in "…" or in the lines of a here-document.
+func runsInSubstitution(q *syntax.SglQuoted, around []syntax.Node) bool {
+	if !q.Dollar || !startsCommand(q) {
+		return false
+	}
+	// quoted is set in "…" and body in the lines of a here-document, param in a ${…} in either.
+	quoted, body, param := false, false, false
+	for i, a := range around[:len(around)-1] {
+		switch a := a.(type) {
+		case *syntax.DblQuoted:
+			quoted = true
+		case *syntax.Redirect:
+			body = body || a.Hdoc != nil && around[i+1] == syntax.Node(a.Hdoc)
+		case *syntax.ParamExp:
+			param = param || quoted
+		case *syntax.CmdSubst, *syntax.ProcSubst:
+			if param || body {
+				return true
+			}
+			quoted = false
+		}
+	}
+	return false
+}
+
 // startsCommand says whether q holds what can run a command where q is not quoting: a $(, ${, $[ or
 // backquote, with each backslash and newline taken out, or in $'…' an escape that may stand for one.
 func startsCommand(q *syntax.SglQuoted) bool {
@@ -211,11 +275,12 @@ func inSubstitutions(r *syntax.Redirect, around []syntax.Node) parsedDoc {
 			}
 		case *syntax.CmdSubst:
 			d.inside, d.backquoted = true, d.backquoted || a.Backquotes
-			d.around = append(d.around, substitution{int(a.Left.Offset()) + len("$("), int(a.Right.Offset()), quoted, false})
+			in := substitution{open: int(a.Left.Offset()) + len("$("), shut: int(a.Right.Offset()), quoted: quoted && !a.Backquotes}
+			d.around = append(d.around, in)
 			quoted = false
 		case *syntax.ProcSubst:
 			d.inside = true
-			d.around = append(d.around, substitution{int(a.OpPos.Offset()) + len("<("), int(a.Rparen.Offset()), quoted, true})
+			d.around = append(d.around, substitution{open: int(a.OpPos.Offset()) + len("<("), shut: int(a.Rparen.Offset()), quoted: quoted, process: true})
 			quoted = false
 		}
 	}
@@ -248,7 +313,7 @@ func reads(n, under syntax.Node) bool {
 // of a substitution around one that a count of its parentheses does not end where the parser does; and
 // of a substitution in the body of one that joined lines or tabs change. last is how many of docs end
 // at the last line of the text.
-func (s script) ends(docs []parsedDoc) (last int, later []overrun, err error) {
+func (s script) ends(docs []parsedDoc, commented []substitution) (last int, later []overrun, err error) {
 	// after is, for the start of the line after an opening one, where the next of its documents starts.
 	after := map[int]int{}
 	count := newCounter(s.text)
@@ -278,6 +343,11 @@ func (s script) ends(docs []parsedDoc) (last int, later []overrun, err error) {
 		}
 		after[line] = min(to+1, len(s.text))
 		if err := count.document(doc, from, s.text[start:from], !quoted); err != nil {
+			return 0, nil, err
+		}
+	}
+	for _, in := range commented {
+		if err := count.check(in, 0); err != nil {
 			return 0, nil, err
 		}
 	}

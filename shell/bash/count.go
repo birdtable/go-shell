@@ -16,6 +16,16 @@ type substitution struct {
 	quoted bool
 	// process is set for a <( or >(, whose comments Bash may or may not read.
 	process bool
+	// comment is set for one counted for a comment in it.
+	comment bool
+}
+
+// refused is the error of s where a count and the parser do not agree on its end.
+func (s substitution) refused() error {
+	if s.comment {
+		return fmt.Errorf("%w: a substitution with a comment may not end where it is read to; take the comment out of it, or balance the comment's parentheses", ErrUnparsed)
+	}
+	return fmt.Errorf("%w: a substitution with a here-document may not end where it is read to"+passAFile, ErrUnparsed)
 }
 
 // counts bound what the searches of one script's substitutions read, as a multiple of its length.
@@ -102,8 +112,10 @@ func (c *counter) check(s substitution, from int) error {
 		return nil
 	}
 	c.done[s.open] = true
-	if err := c.comments(s); err != nil {
-		return err
+	if !s.comment {
+		if err := c.comments(s); err != nil {
+			return err
+		}
 	}
 	// The count of a <( or >(, and of one in "…", is made with its comments and without them.
 	readings := []bool{s.quoted}
@@ -118,10 +130,10 @@ func (c *counter) check(s substitution, from int) error {
 			read = at - s.open
 		}
 		if c.left -= read; c.left < 0 {
-			return fmt.Errorf("%w: its substitutions with here-documents take too long to check"+passAFile, ErrUnparsed)
+			return fmt.Errorf("%w: its substitutions take too long to check"+passAFile, ErrUnparsed)
 		}
 		if !ok || (at >= 0 && at < s.shut) {
-			return fmt.Errorf("%w: a substitution with a here-document may not end where it is read to"+passAFile, ErrUnparsed)
+			return s.refused()
 		}
 		if at > s.shut && at != end {
 			end = at
@@ -137,7 +149,7 @@ func (c *counter) check(s substitution, from int) error {
 // passes over those of a substitution that opens before l, which the caller reads again itself.
 func (r *reader) again(w reading, l overrun) error {
 	s := w.s
-	refused := fmt.Errorf("%w: a substitution with a here-document may not end where it is read to"+passAFile, ErrUnparsed)
+	refused := l.refused()
 	if r.reread++; r.reread > rereads || slices.ContainsFunc(s.expanded, func(e span) bool { return e.end > l.open }) {
 		return refused
 	}

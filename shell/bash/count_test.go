@@ -291,13 +291,97 @@ func TestCommandsRefusesACommentRightAfterAQuotedPartOrASubstitution(t *testing.
 		{"in a subshell", "(''" + hidden},
 		{"after a joined line after $x", "x=$($x\\\n" + hidden},
 		{"after a joined line after $#", "x=$($#\\\n" + hidden},
+		{"after the = of an element", "a=([0]=" + hidden},
+		{"after the = of a later element", "a=(x [1]=" + hidden},
+		{"after the = of an element of a+=(…)", "a+=([0]=" + hidden},
+		{"after the = of an element of declare -a", "declare -a a=([0]=" + hidden},
+		{"after the = of an element and a joined line", "a=([0]=\\\n" + hidden},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			refused(t, c.line)
 		})
 	}
-	for _, line := range []string{"x=$('' # note\n)\n", "x=$(: ;# note\n)\n", "(:)# note\n", "x=$(\n# note\n)\n"} {
+	for _, line := range []string{"x=$('' # note\n)\n", "x=$(: ;# note\n)\n", "(:)# note\n", "x=$(\n# note\n)\n", "a=([0]= # note\n)\n", "a=#b\n"} {
+		if _, err := bash.Commands(line, bash.Limits{}); err != nil {
+			t.Errorf("%q: %v", line, err)
+		}
+	}
+}
+
+func TestCommandsRefusesADollarQuotedCommandInASubstitution(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, line string }{
+		{"in a quoted ${…}", ": \"${y:-$($'$(echo RAN >&2)'\n)}\"\n"},
+		{"in a subshell there", ": \"${y:-$( (: $'$(echo RAN >&2)'\n) )}\"\n"},
+		{"in the lines of a here-document", ": <<F\n$(: $'a\\' ) $(echo RAN >&2) ')\nF\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			refused(t, c.line)
+		})
+	}
+	for _, line := range []string{"x=$(printf $'$(a)')\n", ": \"$(printf $'$(a)')\"\n", ": <<F\n$(printf $'a\\tb')\nF\n", ": \"${y:-$(printf $'\\n')}\"\n"} {
+		if _, err := bash.Commands(line, bash.Limits{}); err != nil {
+			t.Errorf("%q: %v", line, err)
+		}
+	}
+}
+
+func TestCommandsRefusesACommentThatMovesTheEndOfAQuotedSubstitution(t *testing.T) {
+	t.Parallel()
+	const earlier = "a $'\n: '\n\necho RAN >&2\n'\n)\"\n"
+	for _, c := range []struct{ name, line string }{
+		{"a ) on the line of a command", "x=\"$(: #)\"" + earlier},
+		{"a ) on its own line", "x=\"$(:\n#)\"" + earlier},
+		{"a ) after a joined line", "x=\"$(: \\\n#)\"" + earlier},
+		{"a ( too many", "x=\"$(: # ((\n)\" ; : \"a) '\"' b) \"; echo RAN >&2; : \"' #\"\n"},
+		{"a # right after the opening", "\"$(#)$(echo RAN >&2\n)\"\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			refused(t, c.line)
+		})
+	}
+	for _, line := range []string{"x=$(: # 1)\n)\n", "x=\"$(: # (one) \n)\"\n", "x=\"$(\n# a note\necho RAN\n)\"\n", ": \"a\" # 1)\n"} {
+		if _, err := bash.Commands(line, bash.Limits{}); err != nil {
+			t.Errorf("%q: %v", line, err)
+		}
+	}
+}
+
+func TestCommandsRefusesACommentThatMovesTheEndAfterAnOperator(t *testing.T) {
+	t.Parallel()
+	const moved = "#)$(echo RAN >&2\n)\n"
+	for _, c := range []struct{ name, line string }{
+		{"after ;", "x=$(:;" + moved},
+		{"after &", "x=$(:&" + moved},
+		{"after &&", "x=$(:&&" + moved},
+		{"after |", "x=$(:|" + moved},
+		{"after ||", "x=$(:||" + moved},
+		{"after |&", "x=$(:|&" + moved},
+		{"after )", "x=$( (:)" + moved},
+		{"after ; and a joined line", "x=$(:;\\\n" + moved},
+		{"after the opening of <(", ": <(" + moved},
+		{"after the opening of >(", ": >(" + moved},
+		{"after ; and a blank in <(", ": <(:; " + moved},
+		{"on its own line in >(", ": >(\n" + moved},
+		{"after a blank in <(", "cat <(: # ) $(echo RAN >&2)\n)\n"},
+		{"after a blank in >(", "echo hi > >(cat # )$(echo RAN >&2)\n)\n"},
+		{"after two blanks in <(", "while read l; do :; done < <(echo a  # see 1) $(echo RAN >&2)\n)\n"},
+		{"in <( in $(", "x=$(cat <(: # ) $(echo RAN >&2)\n))\n"},
+		{"in >( in $(", "x=$(echo hi > >(cat # )$(echo RAN >&2)\n))\n"},
+		{"in <( in a here-document", "cat <<F\n$(cat <(: # ) $(echo RAN >&2)\n))\nF\n"},
+		{"in >( in a here-document", "cat <<F\n$(echo hi > >(cat # )$(echo RAN >&2)\n))\nF\n"},
+		{"before backquotes in <(", "cat <(: # a)`echo RAN >&2`\n)\n"},
+		{"where no shell runs it", "x=$(case a in a) :;;#) ; echo RAN >&2\n;; esac\n)\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			refused(t, c.line)
+		})
+	}
+	for _, line := range []string{"x=$(:;# (one)\n)\n", "x=$(:; # 1)\n)\n", "x=$(:\n# 1)\n)\n", ": <(: # (one)\n)\n", ": >(\n# a note\n:\n)\n"} {
 		if _, err := bash.Commands(line, bash.Limits{}); err != nil {
 			t.Errorf("%q: %v", line, err)
 		}
