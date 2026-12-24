@@ -53,14 +53,18 @@ func TestDotDotAfterALinkIsReadAsSystemPathSays(t *testing.T) {
 	rows := []struct{ line, want string }{
 		{"cd " + quoted(root+"/here/link/..") + " && cat marker", "here"},
 		{"cd -P " + quoted(root+"/here/link/..") + " && cat marker", physical},
+		{"cd " + quoted(root+"/here") + " && cd -P link/.. && cat marker", "there"},
 		{"cat " + quoted(path), drive},
 		{"cd " + quoted(root+"/here") + " && cat link/../marker", "there"},
 		// No folder is where the text says: bash takes the word as written, and Git Bash's fails.
 		{"cd " + quoted(root+"/here/link/../only") + " 2>/dev/null && cat marker || echo none", asWritten},
 	}
 	if windows {
-		// The same path as Git Bash writes it itself, /c/...
-		rows = append(rows, struct{ line, want string }{"cat " + quoted("/"+strings.ToLower(root[:1])+path[2:]), "there"})
+		// The same paths as Git Bash writes them itself, /c/...
+		own := func(p string) string { return quoted("/" + strings.ToLower(p[:1]) + p[2:]) }
+		rows = append(rows,
+			struct{ line, want string }{"cat " + own(path), "there"},
+			struct{ line, want string }{"cd -P " + own(root+"/here/link/..") + " && cat marker", "there"})
 	}
 	for _, c := range rows {
 		out, err := exec.CommandContext(t.Context(), bash, "--noprofile", "--norc", "-c", c.line).CombinedOutput()

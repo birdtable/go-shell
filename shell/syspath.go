@@ -40,13 +40,13 @@ var ErrUnplaced = errors.New("shell: path not placed")
 //
 // A ".." after a link is read two ways. On SystemUnix the system follows the link first, so link/.. is the folder
 // that holds what link names. On SystemWindows a native program that opens the answer reads it from the text, so
-// link/.. is the folder that holds link. Git Bash's own programs do not always: behind a junction, its cat read
-// C:/x/link/../f from the text, and /c/x/link/../f and a relative link/../f behind the junction. So a guard of a
-// Git Bash line holds it for either folder.
+// link/.. is the folder that holds link. Git Bash and its own programs do not always: behind a junction, its cat and
+// its cd -P read C:/x/link/.. from the text, and /c/x/link/.. and a relative link/.. behind the junction. So a guard
+// of a Git Bash line holds it for either folder.
 //
-// The cd of bash takes link/.. from the text on both, with two exceptions on Linux and macOS: cd -P, and set -P,
-// follow the link; and where no folder is where the text says, bash outside POSIX mode takes the word as written,
-// behind the link. Behind a junction, Git Bash's cd -P gave the folder of the text, and its cd to a folder that is
+// Without -P and set -P, the cd of bash takes link/.. from the text on both, with one exception on Linux and
+// macOS: where no folder is where the text says, bash outside POSIX mode takes the word as written, behind the
+// link. With either, on Linux and macOS, it follows the link. Behind a junction, Git Bash's cd to a folder that is
 // not where the text says failed.
 //
 // The answer holds for Git for Windows as it installs: the drive prefix is a mount setting (/cygdrive in
