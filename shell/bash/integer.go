@@ -9,110 +9,138 @@ import (
 
 // Bash reads a value given to an integer variable as arithmetic, wherever the line gives it one.
 
-// integers adds to r.ints Bash's own, and each name that file gives -i, -n, under which it stands for
-// another, or an option that the line does not show.
-func (r *reader) integers(file *syntax.File) {
+// integers adds to r.ints Bash's own, and each name that s, parsed as file, gives -i, -n, under which it
+// stands for another, or an option that the line does not show. After -i or -n with a name that the line
+// does not show, every name is one: "*" stands for them.
+func (r *reader) integers(s script, file *syntax.File) error {
 	if r.ints == nil {
-		r.ints = map[string]bool{"HISTCMD": true, "OPTIND": true, "RANDOM": true, "SRANDOM": true}
+		r.ints = map[string]bool{"BASHPID": true, "HISTCMD": true, "LINENO": true, "OPTIND": true, "RANDOM": true, "SRANDOM": true}
 	}
+	var err error
 	syntax.Walk(file, func(n syntax.Node) bool {
-		args := commandText(n)
-		at := slices.IndexFunc(args, func(a string) bool { return a == "declare" || a == "typeset" || a == "local" })
-		if at >= 0 && slices.ContainsFunc(args[at+1:], func(a string) bool {
-			return strings.HasPrefix(a, "$") || strings.HasPrefix(a, "-") && strings.ContainsAny(a, "in$")
-		}) {
-			for _, a := range args[at+1:] {
-				name, _, _ := strings.Cut(a, "=")
-				r.ints[strings.TrimSuffix(name, "+")] = true
-			}
+		var words []word
+		if err == nil {
+			words, err = s.commandWords(n)
 		}
-		return true
+		if len(words) > 0 && slices.Contains([]string{"declare", "typeset", "local"}, words[0].text) {
+			r.declared(words[1:])
+		}
+		return err == nil
 	})
+	return err
 }
 
-// commandText are the words of n, a command or a declaration, as optionText has them.
-func commandText(n syntax.Node) []string {
-	var args []string
+// declared adds to r.ints the names of args, those of a declaration that may make them integers.
+func (r *reader) declared(args []word) {
+	given := slices.ContainsFunc(args, func(w word) bool {
+		return strings.HasPrefix(w.text, "-") && strings.ContainsAny(w.text, "in")
+	})
+	if !given && !slices.ContainsFunc(args, hidden) {
+		return
+	}
+	for _, a := range args {
+		name, shown := nameOf(a)
+		r.ints[name] = true
+		// A brace list may hold the option and the name in one word.
+		if given && !shown && !strings.HasPrefix(a.text, "-") || !a.literal && strings.HasPrefix(a.text, "{") {
+			r.ints["*"] = true
+		}
+	}
+}
+
+// commandWords are the words of n, a command or a declaration, behind builtin and command; none for any
+// other node.
+func (s script) commandWords(n syntax.Node) ([]word, error) {
+	var words []word
 	switch n := n.(type) {
 	case *syntax.DeclClause:
-		args = []string{n.Variant.Value}
+		words = []word{{text: n.Variant.Value, literal: true}}
 		for _, a := range n.Args {
-			switch {
-			case a.Name != nil:
-				args = append(args, a.Name.Value)
-			case a.Value != nil:
-				args = append(args, optionText(a.Value))
+			w, err := assignment(s, a)
+			if err != nil {
+				return nil, err
 			}
+			words = append(words, w)
 		}
 	case *syntax.CallExpr:
 		for _, a := range n.Args {
-			args = append(args, optionText(a))
+			w, err := unquote(s, a)
+			if err != nil {
+				return nil, err
+			}
+			words = append(words, w)
 		}
 	}
-	return args
-}
-
-// optionText is w as far as it tells an option: its text without quotes, with $ for what is expanded.
-func optionText(w *syntax.Word) string {
-	var b strings.Builder
-	syntax.Walk(w, func(n syntax.Node) bool {
-		switch p := n.(type) {
-		case *syntax.Lit:
-			b.WriteString(p.Value)
-		case *syntax.SglQuoted:
-			b.WriteString(p.Value)
-		case *syntax.ParamExp, *syntax.CmdSubst, *syntax.ArithmExp:
-			b.WriteByte('$')
-			return false
+	words = braced(words)
+	for len(words) > 0 && (words[0].text == "builtin" || words[0].text == "command") {
+		words = words[1:]
+		for len(words) > 0 && strings.HasPrefix(words[0].text, "-") {
+			words = words[1:]
 		}
-		return true
-	})
-	return b.String()
-}
-
-// expandsName says whether words, a read or a printf, takes a name from an expansion, which may give an
-// integer's.
-func expandsName(words []word) bool {
-	var names []word
-	switch args := words[1:]; words[0].text {
-	case "read":
-		names = append(operands(args, "adinNptu"), optionValues(args, 'a', "dinNptu")...)
-	case "printf":
-		names = optionValues(args, 'v', "")
+		words = braced(words)
 	}
-	return slices.ContainsFunc(names, func(w word) bool {
-		name, _, _ := strings.Cut(w.text, "[")
-		return strings.Contains(name, "$")
-	})
+	return words, nil
 }
 
-// namesInteger says whether c is a read, a printf -v or a declaration that may name one of names. read and
-// printf take the name as a word, and read its value from a redirection; a declaration behind builtin or
-// command is a command too.
-func namesInteger(c syntax.Command, names map[string]bool) bool {
-	call, ok := c.(*syntax.CallExpr)
-	if !ok {
+// braced is words with the brace list of the first, the program word, written out.
+func braced(words []word) []word {
+	if len(words) == 0 || words[0].literal || len(words[0].expanded) > 0 {
+		return words
+	}
+	before, rest, opened := strings.Cut(words[0].text, "{")
+	list, after, closed := strings.Cut(rest, "}")
+	if !opened || !closed {
+		return words
+	}
+	var out []word
+	for item := range strings.SplitSeq(list, ",") {
+		if w := before + item + after; w != "" {
+			out = append(out, word{text: w, literal: true})
+		}
+	}
+	return append(out, words[1:]...)
+}
+
+// nameOf is the name at the start of w, and whether the line shows it.
+func nameOf(w word) (string, bool) {
+	name := w.text
+	if at := strings.IndexAny(name, "[="); at >= 0 {
+		name = name[:at]
+	}
+	shown := (len(w.expanded) == 0 || w.expanded[0].start >= len(name)) && (w.literal || !strings.ContainsAny(name, "{*?"))
+	return strings.TrimSuffix(name, "+"), shown
+}
+
+// isInteger says whether name is one of names.
+func isInteger(names map[string]bool, name string) bool { return names[name] || names["*"] }
+
+// namesInteger says whether words, a read, a printf -v or a declaration, may name one of names. read and
+// printf take the name as a word, and read its value from a redirection.
+func namesInteger(words []word, names map[string]bool) bool {
+	if len(words) == 0 {
 		return false
 	}
-	var args []word
-	for _, a := range commandText(call) {
-		args = append(args, word{text: a})
+	var given []word
+	switch args := words[1:]; words[0].text {
+	case "read":
+		given = append(operands(args, "adinNptu"), optionValues(args, 'a', "dinNptu")...)
+	case "printf":
+		given = optionValues(args, 'v', "")
+	case "declare", "typeset", "local", "export", "readonly":
+		given = args
 	}
-	at := slices.IndexFunc(args, func(a word) bool {
-		return slices.Contains([]string{"read", "printf", "export", "readonly", "declare", "typeset", "local"}, a.text)
+	return slices.ContainsFunc(given, func(w word) bool {
+		name, shown := nameOf(w)
+		return !shown || isInteger(names, strings.TrimPrefix(name, "-v"))
 	})
-	return at >= 0 && (expandsName(args[at:]) || slices.ContainsFunc(args[at+1:], func(a word) bool {
-		name, _, _ := strings.Cut(strings.TrimPrefix(a.text, "-v"), "=")
-		return names[strings.TrimSuffix(name, "+")]
-	}))
 }
 
-// givesInteger is the words that n gives to one of names as its value.
-func givesInteger(n syntax.Node, names map[string]bool) []syntax.Node {
+// givesInteger is the words that n, of s, gives to one of names as its value.
+func (s script) givesInteger(n syntax.Node, names map[string]bool) ([]syntax.Node, error) {
 	var given []syntax.Node
 	switch n := n.(type) {
 	case *syntax.Assign:
-		if n.Name != nil && names[n.Name.Value] {
+		if n.Name != nil && isInteger(names, n.Name.Value) {
 			if n.Value != nil {
 				given = append(given, n.Value)
 			}
@@ -121,27 +149,33 @@ func givesInteger(n syntax.Node, names map[string]bool) []syntax.Node {
 			}
 		}
 	case *syntax.WordIter:
-		if names[n.Name.Value] {
+		if isInteger(names, n.Name.Value) {
 			for _, w := range n.Items {
 				given = append(given, w)
 			}
 		}
 	case *syntax.ParamExp:
-		if n.Exp != nil && n.Exp.Word != nil && slices.Contains([]syntax.ParExpOperator{syntax.AssignUnset, syntax.AssignUnsetOrNull}, n.Exp.Op) && n.Param != nil && names[n.Param.Value] {
+		if n.Exp != nil && n.Exp.Word != nil && slices.Contains([]syntax.ParExpOperator{syntax.AssignUnset, syntax.AssignUnsetOrNull}, n.Exp.Op) && n.Param != nil && isInteger(names, n.Param.Value) {
 			given = append(given, n.Exp.Word)
 		}
 	case *syntax.Stmt:
-		if namesInteger(n.Cmd, names) {
+		words, err := s.commandWords(n.Cmd)
+		if namesInteger(words, names) {
 			given = append(given, n)
 		}
+		return given, err
 	}
-	return given
+	return given, nil
 }
 
 // evaluatesIntegers is the error of a word that n gives to one of names and that is evaluated again.
 func (s script) evaluatesIntegers(n syntax.Node, names map[string]bool) error {
+	given, err := s.givesInteger(n, names)
+	if err != nil {
+		return err
+	}
 	var words []*syntax.Word
-	for _, g := range givesInteger(n, names) {
+	for _, g := range given {
 		words = append(words, wordsOf(g)...)
 	}
 	return s.evaluatesAll(words)

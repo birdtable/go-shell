@@ -55,6 +55,17 @@ func TestCommandsRefusesAWordThatMayBeEvaluatedLater(t *testing.T) {
 		`export -$m x='($(a))'`, `readonly -$m x='($(a))'`,
 		`read $x <<<'a[$(a)]'`, `read -r "$x" <<<'a[$(a)]'`, `command read $x <<<'a[$(a)]'`, `read -a "$x" <<<'a[$(a)]'`, `printf -v "$x" %s 'a[$(a)]'`,
 		`eval "declare -i x"; x='a[$(a)]'`, `eval 'declare -n r=OPTIND'; r='a[$(a)]'`,
+		`LINENO+='a[$(a)]'`, `BASHPID+='a[$(a)]'`,
+		`\declare -i x; x='a[$(a)]'`, `declare \-i x; x='a[$(a)]'`, `declare $'\x2di' x; x='a[$(a)]'`, `declare -ai x; x=('a[$(a)]')`, `declare {-i,x}; x='a[$(a)]'`, `declare -{i,x} y; y='a[$(a)]'`, `\read OPTIND <<<'a[$(a)]'`, `read OPTIN\D <<<'a[$(a)]'`,
+		`export 'OPTIND=a[$(a)]'`, `export "OPTIND"='a[$(a)]'`, `declare -i x; export 'x=a[$(a)]'`, `declare 'OPTIND=a[$(a)]'`, `declare '-i' 'x=1'; x='a[$(a)]'`,
+		`m=-i; declare +x $m y='a[$(a)]'`, `m=a; export +f -$m x='($(a))'`, `m=i; declare +x -$m y='a[$(a)]'`,
+		`export x $n='a[$(a)]'`, `export OPTIN$n='a[$(a)]'`, `declare x OPTIN$n='a[$(a)]'`, `typeset OPTIN$n='a[$(a)]'`, `f() { local OPTIN$n='a[$(a)]'; }`, `readonly OPTIN$n='a[$(a)]'`,
+		`declare -i {x,y}; x='a[$(a)]'`, `declare -i $n; x='a[$(a)]'`, `declare -i "$n"; read x <<<'a[$(a)]'`,
+		`command read OPTIND <<<'a[$(a)]'`, `builtin printf -v OPTIND %s 'a[$(a)]'`, `command -p read OPTIND <<<'a[$(a)]'`,
+		`builtin \declare -i x; x='a[$(a)]'`, `declare -i \x; x='a[$(a)]'`, `{declare,-i} x; x='a[$(a)]'`, `{,declare} -i x; x='a[$(a)]'`, `declar{e,} -i x; x='a[$(a)]'`, `read \OPTIND <<<'a[$(a)]'`, `{read,OPTIND} <<<'a[$(a)]'`, `x=OPTIND; \read $x <<<'a[$(a)]'`, `\printf -v OPTIND %s 'a[$(a)]'`, `printf -v \OPTIND %s 'a[$(a)]'`,
+		`\export OPTIND='a[$(a)]'`, `export OPTIND\='a[$(a)]'`, `declare -i x; \export x='a[$(a)]'`, `declare -i x; declare "x="'a[$(a)]'`, `declare -i x; readonly "x="'a[$(a)]'`,
+		`declare -ai x; read 'x[0]' <<<'a[$(a)]'`, `declare -ai x; read x[0] <<<'a[$(a)]'`, `read 'OPTIND[0]' <<<'a[$(a)]'`, `declare -ai x; printf -v 'x[0]' %s 'a[$(a)]'`, `printf -v 'OPTIND[0]' %s 'a[$(a)]'`,
+		`read -t $t -p '[$x] ' line`, `read "$t" -p '[$x] ' line`, `read -t "$@" -p '[$x] ' line`, `read -pt "$t" '[$x]'`, `read -p -t "$t" '[$x]'`, `declare -x "$m" 'y=a[$(a)]'`,
 	} {
 		if got, err := bash.Commands(line, bash.Limits{}); !errors.Is(err, bash.ErrUnparsed) {
 			t.Errorf("%q: %v, %v, want ErrUnparsed", line, got, err)
@@ -63,6 +74,8 @@ func TestCommandsRefusesAWordThatMayBeEvaluatedLater(t *testing.T) {
 	for _, line := range []string{
 		`OPTIND=1`, `OPTIND="$1"`, `declare -i x=1`, `declare -i x; x="$y"`, `read -r x`, `printf '%s' "$x" 'a[$(a)]'`, `unset -$n x`, `OPTIND=1; echo 'a[$(a)]'`, `[ "$x" = 'a[$(a)]' ]`,
 		`read $x`, `read "$x" <file`, `read "$x" <<<"$y"`, `printf -v "$x" %s "$y"`, `read -p "$p" x <<<'a[$(a)]'`, `eval "$d"; x='a[$(a)]'`,
+		`echo read "$x" '[$y]'`, `grep read "$x" '[$y]'`, `echo printf -v "$x" '[$y]'`, `export "$k=$v"`, `local -n r=$1; x='a[$(a)]'`, `declare -i x=1 y=$z; echo 'a[$(a)]'`, `declare $'x=1'`, `SECONDS+='a[$(a)]'`,
+		`read -t "$t" -p 'continue [$USER]? ' ans`, `read -r -u "$fd" -p '[$x] ' line`, `read -d "$delim" -p '[$x] ' line`, `read -t"$t" -p '[$x] ' line`, `read -rt "$t" -p '[$x] ' line`, `echo typeset -i total; total='[$y]'`,
 	} {
 		if _, err := bash.Commands(line, bash.Limits{}); err != nil {
 			t.Errorf("%q: %v, want it read", line, err)

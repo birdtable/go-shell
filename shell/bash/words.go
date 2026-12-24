@@ -15,7 +15,7 @@ func source(s script, n syntax.Node) string {
 
 // unquote is w, a word of s, with its quotes removed and each expansion left as written.
 func unquote(s script, w *syntax.Word) (word, error) {
-	literal := true
+	literal, one := true, true
 	var expanded []span
 	var found scan
 	var b strings.Builder
@@ -33,13 +33,15 @@ func unquote(s script, w *syntax.Word) (word, error) {
 			var inside []span
 			text, inside, err = double(s, p)
 			literal = literal && len(inside) == 0
+			// "$@" and "${!x}" may give several.
+			one = one && (len(inside) == 0 || !strings.ContainsAny(source(s, p), "@!"))
 			for _, e := range inside {
 				expanded = append(expanded, span{b.Len() + e.start, b.Len() + e.end})
 			}
 			found.before = 0
 		default:
 			text = source(s, p)
-			literal = false
+			literal, one = false, false
 			expanded = append(expanded, span{b.Len(), b.Len() + len(text)})
 		}
 		if err != nil {
@@ -47,11 +49,11 @@ func unquote(s script, w *syntax.Word) (word, error) {
 		}
 		b.WriteString(text)
 	}
-	out := word{text: b.String(), literal: literal && !found.expands, expanded: expanded, evaluated: evaluatedAt(b.String(), expanded), dollar: dollarAt(b.String(), expanded)}
+	out := word{text: b.String(), literal: literal && !found.expands, expanded: expanded, evaluated: evaluatedAt(b.String(), expanded), dollar: dollarAt(b.String(), expanded), one: one && !found.expands}
 	// Quote removal moves the bytes, so a word that holds any of what the shell around s expands is
 	// taken as expanded from end to end.
 	if s.holds(w) {
-		out.literal, out.expanded = false, []span{{0, len(out.text)}}
+		out.literal, out.one, out.expanded = false, false, []span{{0, len(out.text)}}
 	}
 	return out, nil
 }
@@ -147,13 +149,9 @@ func double(s script, d *syntax.DblQuoted) (string, []span, error) {
 
 // declaration adds a declare, export, local, readonly, typeset or nameref command of s.
 func (r *reader) declaration(s script, d *syntax.DeclClause) error {
-	words := []word{{text: d.Variant.Value, literal: true}}
-	for _, a := range d.Args {
-		w, err := assignment(s, a)
-		if err != nil {
-			return err
-		}
-		words = append(words, w)
+	words, err := s.commandWords(d)
+	if err != nil {
+		return err
 	}
 	if err := evaluates(words); err != nil {
 		return err

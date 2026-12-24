@@ -75,6 +75,8 @@ type word struct {
 	expanded []span
 	// evaluated is evaluatedAt of the word as it is written.
 	evaluated int
+	// one says that the word stays one word, whatever stands in it.
+	one bool
 	// dollar is 1 more than where the first $ or backquote of text stands that the shell does not expand
 	// where the word is written; 0 where there is none.
 	dollar int
@@ -244,9 +246,11 @@ type reader struct {
 // right after it: put a blank or a line end after the $(. So is a quoted or escaped $ or backquote inside
 // the […] of a word that Bash evaluates again: of let, of a comparison or -v in [[ ]], of test -v, printf -v,
 // read, declare, typeset, local, export, getopts, unset and wait -p, and in a value under declare -i or -n, also
-// behind builtin and command; set it in a variable in a line before. So is one there in what gives a value to
-// OPTIND, HISTCMD, RANDOM, SRANDOM or a name that the line, or a script in it that is read, gives -i, -n or an
-// option that it does not show; in what read or printf -v gets with a name from an expansion; in a word of
+// behind builtin and command; set it in a variable in a line before. So is one there in what gives a value, for read and printf -v in their own statement, to
+// BASHPID, HISTCMD, LINENO, OPTIND, RANDOM, SRANDOM or a name that the line, or a script in it that is read,
+// gives -i, -n or an option that it does not show, and to any name once -i or -n stands with a name that the
+// line does not show; in what read, printf -v or a declaration gets in its own statement with a name from an
+// expansion; in a word of
 // declare, typeset, local, export, readonly, read, printf or wait after an option that the line does not show,
 // and of test and [ right after such a word; and where an expansion gives the [ or the ].
 // So is a quoted or escaped $ or backquote in a quoted (…) value of declare, typeset or local, and of
@@ -380,7 +384,7 @@ func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 	timed := map[syntax.Command][]word{}
 	// fed are the heredocs and here-strings that commands read.
 	fed := map[syntax.Command]*syntax.Redirect{}
-	r.integers(file)
+	err = r.integers(s, file)
 	syntax.Walk(file, func(n syntax.Node) bool {
 		if err != nil {
 			return false

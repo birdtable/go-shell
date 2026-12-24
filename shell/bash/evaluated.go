@@ -95,10 +95,10 @@ func (w word) inName() bool {
 
 func anywhere(w word) bool { return w.evaluated > 0 }
 
-// hidden says whether w may be an option that the line does not show: a - word with an expansion, or
-// a word that starts with one.
+// hidden says whether w may be an option that the line does not show: a word that starts with -, + or {
+// and is not literal, or one that starts with an expansion.
 func hidden(w word) bool {
-	return !w.literal && (strings.HasPrefix(w.text, "-") || len(w.expanded) > 0 && w.expanded[0].start == 0)
+	return !w.literal && (w.text != "" && strings.IndexByte("-+{", w.text[0]) >= 0 || len(w.expanded) > 0 && w.expanded[0].start == 0)
 }
 
 // evaluates is the error of words, a command as its wrappers leave it, where a builtin evaluates one
@@ -111,7 +111,7 @@ func evaluates(words []word) error {
 	// Past an option word that the line does not show, no option is read: any word may be evaluated.
 	switch words[0].text {
 	case "declare", "typeset", "local", "export", "readonly", "read", "printf", "wait":
-		if hidesOption(args) {
+		if hidesOption(args, valuedOptions(words[0].text)) {
 			if slices.ContainsFunc(args, compound) {
 				return errCompound
 			}
@@ -145,20 +145,54 @@ func evaluates(words []word) error {
 	return nil
 }
 
+// valuedOptions are the options of the builtin name that take a value.
+func valuedOptions(name string) string {
+	switch name {
+	case "read":
+		return "adinNptu"
+	case "printf":
+		return "v"
+	case "wait":
+		return "p"
+	}
+	return ""
+}
+
 // hidesOption says whether one of args that stands where an option can may be one that the line does not
 // show. That ends at the first word that is shown to be neither an option nor the value of one, or at --.
-func hidesOption(args []word) bool {
+// The value of one of valued is no option, if it stays one word.
+func hidesOption(args []word, valued string) bool {
+	// takes says whether the next word is the value of one of valued.
+	takes := false
 	for i, w := range args {
-		if hidden(w) {
+		// A value written on to its option is in the same word.
+		joined := len(w.expanded) > 0 && valueAt(w.text[:w.expanded[0].start], valued) > 0
+		if hidden(w) && (!w.one || !takes && !joined) {
 			return true
 		}
-		value := i > 0 && strings.HasPrefix(args[i-1].text, "-")
-		if w.text == "--" || !strings.HasPrefix(w.text, "-") && !value {
+		value := i > 0 && isOption(args[i-1])
+		if w.text == "--" || !isOption(w) && !value {
 			return false
 		}
+		takes = !takes && valueAt(w.text, valued) == len(w.text)
 	}
 	return false
 }
+
+// valueAt is where in w, options written together, the value of the first of valued starts; 0 where w has
+// none of them.
+func valueAt(w, valued string) int {
+	if !strings.HasPrefix(w, "-") {
+		return 0
+	}
+	if at := strings.IndexAny(w[1:], valued); at >= 0 {
+		return at + 2
+	}
+	return 0
+}
+
+// isOption says whether w is written as an option.
+func isOption(w word) bool { return strings.HasPrefix(w.text, "-") || strings.HasPrefix(w.text, "+") }
 
 // valuesEvaluated says whether words, a declaration, has -i or -n, under which its values are evaluated
 // too.
