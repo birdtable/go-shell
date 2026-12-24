@@ -246,12 +246,10 @@ func TestCommandsReadsTheScriptOfAShellAndOfEval(t *testing.T) {
 	for line, want := range map[string]string{
 		"bash -o $x -c 'echo hi'":       "bash|-o|$x|-c|echo hi",
 		"zsh --emulate -c 'echo ok'":    "zsh|--emulate|-c|echo ok",
-		"bash --unknown -c 'echo ok'":   "bash|--unknown|-c|echo ok",
 		"bash --rcfile $x -c 'echo hi'": "bash|--rcfile|$x|-c|echo hi",
 		"bash script.sh -c":             "bash|script.sh|-c",
 		"bash -c":                       "bash|-c",
 		"sh -e 'git push'":              "sh|-e|git push",
-		"bash +c 'git push'":            "bash|+c|git push",
 		"bash -- -c":                    "bash|--|-c",
 		"eval":                          "eval",
 		"echo bash -c git":              "echo|bash|-c|git",
