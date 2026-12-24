@@ -10,10 +10,10 @@ import (
 type Step int
 
 const (
-	// StepCD is the cd of the shell where it follows no link first: no -P, no set -P in bash, no chaselinks
-	// or chasedots in zsh.
+	// StepCD is a cd without -P, where no option of the shell makes it follow links first.
 	StepCD Step = iota + 1
-	// StepCDPhysical is cd -P, cd under set -P in bash, and cd under chaselinks (set -w) or chasedots in zsh.
+	// StepCDPhysical is cd -P, and a cd under any option that makes it follow links first, such as set -P in
+	// bash, and chaselinks (set -w) and chasedots in zsh.
 	StepCDPhysical
 	// StepGitC is git -C.
 	StepGitC
@@ -38,7 +38,9 @@ const (
 //
 // The caller settles these first, because the text does not show them. A cd with no word goes to HOME.
 // ~, variables and globs are expanded. Where CDPATH is set, or not known to be unset, a relative word whose
-// first part is neither "." nor ".." may name a folder elsewhere: do not ask.
+// first part is neither "." nor ".." may name a folder elsewhere: do not ask. An option may let cd take its
+// word as something else than a folder's name, such as cdable_vars in bash and cdablevars in zsh: where one
+// is on, or not known to be off, do not ask.
 //
 // For StepCD, dir is the folder as the shell's own PWD has it: a shell started behind a link with no PWD set
 // for it has the link followed. After a StepCDPhysical step the folder the line stands in has its links
@@ -47,9 +49,9 @@ const (
 //
 // Two cases the text gets wrong for StepCD on Linux and macOS. Where no folder is at the answer, bash outside
 // POSIX mode and zsh take the word as written, behind the link. Where what stands before a ".." in word is no
-// folder, bash and zsh stay where they are, though a folder may be at the answer. So a guard looks for a
-// folder at the answer and at what stands before each "..", and where one is missing takes the step as not
-// placed.
+// folder, bash and zsh may stay where they are or go elsewhere, though a folder is at the answer. So a guard
+// looks for a folder at the answer and at what stands before each "..", and where one is missing takes the
+// step as not placed. Git Bash was not looked at here: look there too.
 func StepPath(s System, step Step, dir, word string) (string, error) {
 	if step < StepCD || step > StepGitC || word == "" || step != StepGitC && (word == "-" || stackEntry(word)) ||
 		dir == "" || Relative(s, dir) {
