@@ -106,12 +106,17 @@ func (r *reader) unwrap(words []word) ([]word, []Prefix, error) {
 		}
 		entries := []Prefix{prefix(Wrapper, off...)}
 		// env takes any word with = as a variable; sudo and the rest take a shell's names.
+		var given []word
 		for len(rest) > 0 && (isAssignment(rest[0].text) || (name == "env" && strings.Contains(rest[0].text, "="))) {
 			entries = append(entries, prefix(Assignment, rest[0]))
+			given = append(given, rest[0])
 			rest = rest[1:]
 		}
 		if len(rest) == 0 {
 			return words, taken, nil
+		}
+		for _, w := range given {
+			r.assigned(w, true, name == "env")
 		}
 		taken = append(taken, entries...)
 		words = rest

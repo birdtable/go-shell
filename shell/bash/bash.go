@@ -77,11 +77,15 @@ type word struct {
 	expanded []span
 	// evaluated is evaluatedAt of the word as it is written.
 	evaluated int
+	// written is the word as the line has it; "" for one that is made of another.
+	written string
 	// one says that the word stays one word, whatever stands in it.
 	one bool
 	// dollar is 1 more than where the first $ or backquote of text stands that the shell does not expand
 	// where the word is written; 0 where there is none.
 	dollar int
+	// braced says that the word holds a brace list that the shell expands.
+	braced bool
 }
 
 // span is the bytes of a text from start up to end.
@@ -94,6 +98,8 @@ type script struct {
 	expanded []span
 	// notBash is true for one that a shell other than Bash may read, which need not know $'…'.
 	notBash bool
+	// other is true for one of zsh, ksh or mksh.
+	other bool
 	// readAgain holds the later ends, as open and at, that a reading further out reads again.
 	readAgain map[span]bool
 }
@@ -129,6 +135,11 @@ type reader struct {
 	// ints are the names that are integers: Bash's own, and those of each script read so far.
 	ints map[string]bool
 	out  []Command
+	// found is what Read gives beside out. changed and refs are the names that attributed looks up, and
+	// other is true while what is read is for a shell whose assignments and options are not Bash's.
+	found         Line
+	changed, refs map[string]bool
+	other         bool
 	// outer are the entries that stood around the script being read.
 	outer []Prefix
 }
@@ -299,6 +310,12 @@ type reader struct {
 //
 // A line it cannot read is ErrUnparsed, and no command is returned with it.
 func Commands(line string, l Limits) ([]Command, error) {
+	got, err := Read(line, l)
+	return got.Commands, err
+}
+
+// readLine reads line for Read.
+func readLine(line string, l Limits) (*reader, error) {
 	if l.Depth <= 0 {
 		l.Depth = defaultDepth
 	}
@@ -308,14 +325,14 @@ func Commands(line string, l Limits) ([]Command, error) {
 	if len(line) > l.Bytes {
 		return nil, fmt.Errorf("%w: it is longer than %d bytes", ErrUnparsed, l.Bytes)
 	}
-	r := &reader{depth: min(l.Depth, deepest), budget: math.MaxInt}
+	r := &reader{depth: min(l.Depth, deepest), budget: math.MaxInt, changed: map[string]bool{}, refs: map[string]bool{}}
 	if l.Bytes <= math.MaxInt/(r.depth+1) {
 		r.budget = l.Bytes * (r.depth + 1)
 	}
 	if err := r.read(script{text: line}, 0); err != nil {
 		return nil, err
 	}
-	return r.out, nil
+	return r, nil
 }
 
 // spend takes n bytes of script from the budget.
@@ -369,10 +386,12 @@ func (r *reader) read(s script, depth int) error {
 		return err
 	}
 	from, lastDocs := len(r.out), r.lastDocs
+	assigns, sums, options := len(r.found.Assignments), len(r.found.Arithmetic), len(r.found.Options)
 	if err := r.walk(s, strings.ReplaceAll(s.text, "\r", string([]byte{in})), in, depth); err != nil {
 		return err
 	}
 	mid := len(r.out)
+	midAssigns, midSums, midOptions := len(r.found.Assignments), len(r.found.Arithmetic), len(r.found.Options)
 	removed := withoutCR(s)
 	if err := r.walk(removed, removed.text, 0, depth); err != nil {
 		return err
@@ -380,7 +399,10 @@ func (r *reader) read(s script, depth int) error {
 	if r.lastDocs > lastDocs && mixedCR(s.text) {
 		return errMixedCR
 	}
-	r.out = once(r.out, from, mid)
+	r.out = once(r.out, from, mid, whole)
+	r.found.Assignments = once(r.found.Assignments, assigns, midAssigns, itself[Assign])
+	r.found.Arithmetic = once(r.found.Arithmetic, sums, midSums, itself[Text])
+	r.found.Options = once(r.found.Options, options, midOptions, itself[Option])
 	return nil
 }
 
@@ -428,6 +450,7 @@ func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 		if err = s.evaluatesIntegers(n, r.ints); err != nil {
 			return false
 		}
+		r.note(s, n)
 		switch n := n.(type) {
 		case *syntax.Stmt:
 			if h := input(n.Redirs); h != nil {
@@ -514,6 +537,7 @@ func (r *reader) call(s script, c *syntax.CallExpr, timed []word, fed *syntax.Re
 	if err != nil {
 		return err
 	}
+	r.builtin(s, words)
 	var assigned []Prefix
 	for _, a := range c.Assigns {
 		w, err := assignment(s, a)
@@ -546,15 +570,19 @@ func (r *reader) call(s script, c *syntax.CallExpr, timed []word, fed *syntax.Re
 		r.outer = append(outer, own...)
 	}
 	if scripted {
-		inner.notBash = notBash(words, s.notBash)
-		return r.run(words, inner, !named(words), depth)
+		return r.run(words, s.hands(inner, words), !named(words), depth)
 	}
 	inner, err = feed(s, fed)
 	if err != nil {
 		return err
 	}
-	inner.notBash = notBash(words, s.notBash)
-	return r.run(words, inner, may || !named(words), depth)
+	return r.run(words, s.hands(inner, words), may || !named(words), depth)
+}
+
+// hands is inner, the script that words, a command of s, hands on, with what it takes from both.
+func (s script) hands(inner script, words []word) script {
+	inner.notBash, inner.other = notBash(words, s.notBash), s.other || otherShell(words)
+	return inner
 }
 
 // readable takes the wrappers off words, and is ErrUnparsed where what is left is a shell whose options

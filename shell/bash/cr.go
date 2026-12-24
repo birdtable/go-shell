@@ -67,23 +67,29 @@ func withoutCR(s script) script {
 			at[i+1]++
 		}
 	}
-	out := script{text: strings.ReplaceAll(s.text, "\r", ""), notBash: s.notBash}
+	out := script{text: strings.ReplaceAll(s.text, "\r", ""), notBash: s.notBash, other: s.other}
 	for _, e := range s.expanded {
 		out.expanded = append(out.expanded, span{at[e.start], at[e.end]})
 	}
 	return out
 }
 
-// once drops each command of out from mid on that is equal in every field to one of out[from:mid],
-// each of those answering for one.
-func once(out []Command, from, mid int) []Command {
-	had := map[string]int{}
+// whole is a Command as once compares it, every field of it.
+func whole(c Command) string { return fmt.Sprintf("%#v", c) }
+
+// itself is v as once compares it, where v can be compared.
+func itself[T comparable](v T) T { return v }
+
+// once drops each entry of out from mid on whose key is that of one of out[from:mid], each of those
+// answering for one.
+func once[T any, K comparable](out []T, from, mid int, key func(T) K) []T {
+	had := map[K]int{}
 	for _, c := range out[from:mid] {
-		had[fmt.Sprintf("%#v", c)]++
+		had[key(c)]++
 	}
 	n := mid
 	for _, c := range out[mid:] {
-		if k := fmt.Sprintf("%#v", c); had[k] > 0 {
+		if k := key(c); had[k] > 0 {
 			had[k]--
 			continue
 		}

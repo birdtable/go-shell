@@ -155,7 +155,7 @@ func (r *reader) again(w reading, l overrun) error {
 	}
 	cut := func(text string) string { return text[:l.open] + ":" + text[l.at:] }
 	second := *r
-	second.out = nil
+	second.out, second.found = nil, Line{}
 	shorter := s
 	shorter.text = cut(s.text)
 	shorter.readAgain = map[span]bool{}
@@ -196,7 +196,29 @@ func (r *reader) again(w reading, l overrun) error {
 			return refused
 		}
 	}
+	// A piece of the second reading that spans the cut holds ":)" for all from the substitution's opening to
+	// l.at: what the line has there is put back.
+	start := l.open - len("$(")
+	before, whole, after := s.text[:start], s.text[start:l.at+1], s.text[l.at+1:]
+	r.gain(second.found, short.Replace, func(piece string) string {
+		return putBack(piece, opening+":)", whole, before, after)
+	})
 	return nil
+}
+
+// putBack is piece with whole for the stub in it that stands where the text was cut: what piece has before
+// that stub ends before, and what it has behind it starts after. Without such a stub it is piece.
+func putBack(piece, stub, whole, before, after string) string {
+	for i := 0; ; i++ {
+		n := strings.Index(piece[i:], stub)
+		if n < 0 {
+			return piece
+		}
+		i += n
+		if rest := piece[i+len(stub):]; strings.HasSuffix(before, piece[:i]) && strings.HasPrefix(after, rest) {
+			return piece[:i] + whole + rest
+		}
+	}
 }
 
 // closing is where the ) stands that closes a substitution opened just before byte i of t, by a count

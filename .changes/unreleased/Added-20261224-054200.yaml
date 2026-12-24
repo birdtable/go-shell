@@ -1,0 +1,3 @@
+kind: Added
+body: "shell/bash: `Read` gives the commands of a line and, from the same reading, what the line writes: its assignments (`Line.Assignments`), its arithmetic texts (`Line.Arithmetic`) and the options it switches (`Line.Options`). `Text.Value` answers false where the line alone does not give a text. An empty list is no proof that a line sets nothing: the doc of `Line` lists what is left out."
+time: 2026-12-24T05:42:00Z

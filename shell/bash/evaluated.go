@@ -50,19 +50,21 @@ func compound(w word) bool {
 	return at > 0 && strings.HasPrefix(w.text[at+1:], "(") && strings.HasSuffix(w.text, ")") && w.dollar > at+1
 }
 
-// evaluatesCompound says whether words, a declaration, takes a quoted (…) value for the elements of an
+// takesCompound says whether words, a declaration, takes a quoted (…) value for the elements of an
 // array. declare, typeset and local do where the name is an array already, which the line need not show.
-func evaluatesCompound(words []word) bool {
+func takesCompound(words []word) bool {
 	switch words[0].text {
 	case "declare", "typeset", "local":
+		return true
 	case "export", "readonly":
-		if !hasOption(words[1:], "aA") {
-			return false
-		}
-	default:
-		return false
+		return hasOption(words[1:], "aA")
 	}
-	return slices.ContainsFunc(words[1:], compound)
+	return false
+}
+
+// evaluatesCompound says whether words takes so a value that holds such a $ or backquote.
+func evaluatesCompound(words []word) bool {
+	return takesCompound(words) && slices.ContainsFunc(words[1:], compound)
 }
 
 // hasOption says whether one of args is a - option word with one of letters.
