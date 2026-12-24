@@ -33,8 +33,7 @@ func unquote(s script, w *syntax.Word) (word, error) {
 			var inside []span
 			text, inside, err = double(s, p)
 			literal = literal && len(inside) == 0
-			// "$@" and "${!x}" may give several.
-			one = one && (len(inside) == 0 || !strings.ContainsAny(source(s, p), "@!"))
+			one = one && !several(p)
 			for _, e := range inside {
 				expanded = append(expanded, span{b.Len() + e.start, b.Len() + e.end})
 			}
@@ -56,6 +55,23 @@ func unquote(s script, w *syntax.Word) (word, error) {
 		out.literal, out.one, out.expanded = false, false, []span{{0, len(out.text)}}
 	}
 	return out, nil
+}
+
+// several says whether q may give more than one word, as "$@", "${a[@]}" and "${!x}" do.
+func several(q *syntax.DblQuoted) bool {
+	found := false
+	syntax.Walk(q, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.CmdSubst:
+			return false
+		case *syntax.ParamExp:
+			index, ok := n.Index.(*syntax.Word)
+			all := ok && index.Lit() == "@" || n.Param != nil && n.Param.Value == "@"
+			found = found || !n.Length && (all || n.Excl)
+		}
+		return !found
+	})
+	return found
 }
 
 // scan follows the unquoted characters of one word, across its parts, for what the shell expands: a

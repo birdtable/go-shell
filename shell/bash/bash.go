@@ -253,7 +253,8 @@ type reader struct {
 //   - In a value given to BASHPID, HISTCMD, LINENO, OPTIND, RANDOM or SRANDOM.
 //   - In a value given to a name that has -i, -n or an option that is not written out. The line, or a
 //     script in it that is read, gives the name that option.
-//   - In a value given to any name, once -i or -n stands with a name that is not written out.
+//   - In a value given to any name, once -i or -n stands with a name that is not written out, or an
+//     option and a name of one declaration both come from expansions.
 //   - Where read, printf -v or a declaration takes its name from an expansion.
 //   - After an option that is not written out of declare, typeset, local, export, readonly, read,
 //     printf or wait.
@@ -262,6 +263,8 @@ type reader struct {
 //
 // For read and printf -v, a value is what they get in their own statement. Set the text in a variable
 // in a line before.
+//
+// So is a program word with a brace list inside a brace list: write the program out.
 //
 // So is a quoted or escaped $ or backquote in a quoted (…) value of declare, typeset or local, and of
 // export or readonly with -a or -A: Bash may take it for the elements of an array. Set it in a variable in

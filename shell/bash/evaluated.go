@@ -165,8 +165,8 @@ func hidesOption(args []word, valued string) bool {
 	// takes says whether the next word is the value of one of valued.
 	takes := false
 	for i, w := range args {
-		// A value written on to its option is in the same word.
-		joined := len(w.expanded) > 0 && valueAt(w.text[:w.expanded[0].start], valued) > 0
+		// A value written on to its option is in the same word, unless all of it may be empty.
+		joined := holdsValue(w, valued)
 		if hidden(w) && (!w.one || !takes && !joined) {
 			return true
 		}
@@ -177,6 +177,20 @@ func hidesOption(args []word, valued string) bool {
 		takes = !takes && valueAt(w.text, valued) == len(w.text)
 	}
 	return false
+}
+
+// holdsValue says whether w is one of valued with a value written on to it that stays in it: one with
+// text which the shell does not expand, or one of -t, -n, -N or -u of read.
+func holdsValue(w word, valued string) bool {
+	if len(w.expanded) == 0 {
+		return false
+	}
+	at := valueAt(w.text[:w.expanded[0].start], valued)
+	rest := len(w.text) - at
+	for _, e := range w.expanded {
+		rest -= e.end - e.start
+	}
+	return at > 0 && (rest > 0 || strings.IndexByte("tnNu", w.text[at-1]) >= 0)
 }
 
 // valueAt is where in w, options written together, the value of the first of valued starts; 0 where w has

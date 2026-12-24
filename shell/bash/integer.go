@@ -1,6 +1,7 @@
 package bash
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -38,9 +39,18 @@ func (r *reader) declared(args []word) {
 	if !given && !slices.ContainsFunc(args, hidden) {
 		return
 	}
+	// optional says whether a word before may be an option that the line does not show.
+	optional := false
 	for _, a := range args {
+		if a.literal && isOption(a) {
+			continue
+		}
 		name, shown := nameOf(a)
 		r.ints[name] = true
+		if optional && !shown {
+			r.ints["*"] = true
+		}
+		optional = optional || hidden(a) && !strings.Contains(a.text, "=")
 		// A brace list may hold the option and the name in one word.
 		if given && !shown && !strings.HasPrefix(a.text, "-") || !a.literal && strings.HasPrefix(a.text, "{") {
 			r.ints["*"] = true
@@ -71,26 +81,32 @@ func (s script) commandWords(n syntax.Node) ([]word, error) {
 			words = append(words, w)
 		}
 	}
-	words = braced(words)
-	for len(words) > 0 && (words[0].text == "builtin" || words[0].text == "command") {
+	words, err := braced(words)
+	for err == nil && len(words) > 0 && (words[0].text == "builtin" || words[0].text == "command") {
 		words = words[1:]
 		for len(words) > 0 && strings.HasPrefix(words[0].text, "-") {
 			words = words[1:]
 		}
-		words = braced(words)
+		words, err = braced(words)
 	}
-	return words, nil
+	return words, err
 }
 
+// errBraced is the error of a program word with a brace list inside a brace list.
+var errBraced = fmt.Errorf("%w: a brace list inside a brace list gives the program word; write the program out", ErrUnparsed)
+
 // braced is words with the brace list of the first, the program word, written out.
-func braced(words []word) []word {
+func braced(words []word) ([]word, error) {
 	if len(words) == 0 || words[0].literal || len(words[0].expanded) > 0 {
-		return words
+		return words, nil
 	}
 	before, rest, opened := strings.Cut(words[0].text, "{")
 	list, after, closed := strings.Cut(rest, "}")
 	if !opened || !closed {
-		return words
+		return words, nil
+	}
+	if strings.Contains(list, "{") {
+		return nil, errBraced
 	}
 	var out []word
 	for item := range strings.SplitSeq(list, ",") {
@@ -98,7 +114,7 @@ func braced(words []word) []word {
 			out = append(out, word{text: w, literal: true})
 		}
 	}
-	return append(out, words[1:]...)
+	return append(out, words[1:]...), nil
 }
 
 // nameOf is the name at the start of w, and whether the line shows it.
@@ -124,15 +140,25 @@ func namesInteger(words []word, names map[string]bool) bool {
 	switch args := words[1:]; words[0].text {
 	case "read":
 		given = append(operands(args, "adinNptu"), optionValues(args, 'a', "dinNptu")...)
+		// With no name, read gives its line to REPLY.
+		if len(given) == 0 && isInteger(names, "REPLY") {
+			return true
+		}
 	case "printf":
 		given = optionValues(args, 'v', "")
 	case "declare", "typeset", "local", "export", "readonly":
 		given = args
 	}
-	return slices.ContainsFunc(given, func(w word) bool {
-		name, shown := nameOf(w)
-		return !shown || isInteger(names, strings.TrimPrefix(name, "-v"))
-	})
+	return slices.ContainsFunc(given, func(w word) bool { return mayName(w, names) })
+}
+
+// mayName says whether w, where a builtin takes a name, may name one of names. An option word is no name.
+func mayName(w word, names map[string]bool) bool {
+	if w.literal && isOption(w) && !strings.HasPrefix(w.text, "-v") {
+		return false
+	}
+	name, shown := nameOf(w)
+	return !shown || isInteger(names, strings.TrimPrefix(name, "-v"))
 }
 
 // givesInteger is the words that n, of s, gives to one of names as its value.
@@ -159,13 +185,51 @@ func (s script) givesInteger(n syntax.Node, names map[string]bool) ([]syntax.Nod
 			given = append(given, n.Exp.Word)
 		}
 	case *syntax.Stmt:
-		words, err := s.commandWords(n.Cmd)
-		if namesInteger(words, names) {
-			given = append(given, n)
-		}
-		return given, err
+		return s.statementValues(n, names)
 	}
 	return given, nil
+}
+
+// statementValues is what n, a statement of s, gives to one of names with a builtin.
+func (s script) statementValues(n *syntax.Stmt, names map[string]bool) ([]syntax.Node, error) {
+	words, err := s.commandWords(n.Cmd)
+	if err != nil || !namesInteger(words, names) {
+		return nil, err
+	}
+	// read and printf take the value from the whole statement, a declaration from the word itself.
+	if words[0].text == "read" || words[0].text == "printf" {
+		return []syntax.Node{n}, nil
+	}
+	return s.declaredValues(n.Cmd, names)
+}
+
+// declaredValues are the words of n, a declaration, that may give one of names a value.
+func (s script) declaredValues(n syntax.Command, names map[string]bool) ([]syntax.Node, error) {
+	var given []syntax.Node
+	add := func(a syntax.Node, w word, err error) error {
+		if err == nil && mayName(w, names) {
+			given = append(given, a)
+		}
+		return err
+	}
+	var err error
+	switch n := n.(type) {
+	case *syntax.DeclClause:
+		for _, a := range n.Args {
+			w, failed := assignment(s, a)
+			if err = add(a, w, failed); err != nil {
+				break
+			}
+		}
+	case *syntax.CallExpr:
+		for _, a := range n.Args {
+			w, failed := unquote(s, a)
+			if err = add(a, w, failed); err != nil {
+				break
+			}
+		}
+	}
+	return given, err
 }
 
 // evaluatesIntegers is the error of a word that n gives to one of names and that is evaluated again.
