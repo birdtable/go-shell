@@ -1,3 +1,0 @@
-kind: Fixed
-body: "shell's Quote for cmd writes a program name with a space, =, a comma, a semicolon, a /, +, [, ] or a character outside ASCII, a leading : or @, or a built-in command's name before its first ., \\ or :, in plain double quotes, so cmd starts that program; a double quote in the program name is refused. Such a line now starts with a double quote: run it with `cmd /d /s /c \"line\"`, never with plain `cmd /c`, which can take the outer quotes off, so the program may not start and an & in its name starts a second command."
-time: 2026-12-23T19:00:00Z
