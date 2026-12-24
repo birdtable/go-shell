@@ -36,7 +36,7 @@ func (r *reader) declared(args []word) {
 	given := slices.ContainsFunc(args, func(w word) bool {
 		return strings.HasPrefix(w.text, "-") && strings.ContainsAny(w.text, "in")
 	})
-	if !given && !slices.ContainsFunc(args, hidden) {
+	if !given && !slices.ContainsFunc(args, func(w word) bool { return hidden(w) && !w.assigns() }) {
 		return
 	}
 	if splitsOption(args) {
