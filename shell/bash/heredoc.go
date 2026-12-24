@@ -41,6 +41,8 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, []substitution, error)
 	var err error
 	// around are the nodes that hold the one visited, and it.
 	var around []syntax.Node
+	// read are the patterns whose quoted text arithmetic leaves as text.
+	read := map[*syntax.Word]bool{}
 	// ends are where the parts of words end, and hashes where comments start.
 	ends, hashes := map[uint]bool{}, []uint{}
 	syntax.Walk(file, func(n syntax.Node) bool {
@@ -52,8 +54,11 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, []substitution, error)
 		if _, part := n.(syntax.WordPart); part {
 			ends[n.End().Offset()] = true
 		}
-		if slices.ContainsFunc(arithmetic(n), quotesExpansion) {
-			err = errArithmetic
+		passes := passesPatterns(around)
+		for _, x := range arithmetic(n) {
+			if quotesExpansion(x, passes, subscript(n, x), read) {
+				err = errArithmetic
+			}
 		}
 		switch n := n.(type) {
 		case *syntax.Comment:
@@ -64,7 +69,7 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, []substitution, error)
 				err = fmt.Errorf("%w: a comment ends in a backslash", ErrUnparsed)
 			}
 		case *syntax.SglQuoted:
-			err = cmp.Or(singleRuns(n, around), err)
+			err = cmp.Or(singleRuns(n, around, read), err)
 		case *syntax.Redirect:
 			if n.Op == syntax.Hdoc || n.Op == syntax.DashHdoc {
 				docs = append(docs, inSubstitutions(n, around))
@@ -95,12 +100,17 @@ func (s script) countedAround(around []syntax.Node, at int) []substitution {
 	return counted
 }
 
-// singleRuns is the error of n, a '…' or a $'…' inside around, where what it holds may run.
-func singleRuns(n *syntax.SglQuoted, around []syntax.Node) error {
+// singleRuns is the error of n, a '…' or a $'…' inside around, where what it holds may run. read are
+// the patterns whose quoted text arithmetic leaves as text.
+func singleRuns(n *syntax.SglQuoted, around []syntax.Node, read map[*syntax.Word]bool) error {
 	if runsInSubstitution(n, around) {
 		return fmt.Errorf("%w: a $'…' with a $(, ${, $[ or backquote, or an escape that may stand for one, in a substitution in a quoted ${…} or in a here-document; set it in a variable in a line before", ErrUnparsed)
 	}
-	if runsInQuotes(n, around) {
+	inPattern := slices.ContainsFunc(around, func(a syntax.Node) bool {
+		w, ok := a.(*syntax.Word)
+		return ok && read[w]
+	})
+	if !inPattern && runsInQuotes(n, around) {
 		return fmt.Errorf("%w: a '…' with a $(, ${, $[ or backquote in a quoted ${…}, or a $'…' with an escape that may stand for one; write the default without the single quotes, or set it in a line before", ErrUnparsed)
 	}
 	return nil
@@ -173,17 +183,34 @@ var errGluedHash = fmt.Errorf("%w: a # right after a quoted part, a substitution
 var errArithmetic = fmt.Errorf("%w: arithmetic or a subscript has a quoted or escaped $ or backquote; set it in a variable in a line before, a key too: then m[\"$k\"]", ErrUnparsed)
 
 // quotesExpansion says whether x holds a $ or a backquote as text, quoted or escaped, or a
-// $'…' with an escape: Bash may take the quoting off and then run what x holds.
-func quotesExpansion(x syntax.ArithmExpr) bool {
+// $'…' with an escape: Bash may take the quoting off and then run what x holds. Where passes is set, the
+// textPattern of a ${…} of x that is in no other one is passed over, and added to read; subscript says
+// that x is one.
+func quotesExpansion(x syntax.ArithmExpr, passes, subscript bool, read map[*syntax.Word]bool) bool {
 	found := false
 	// name is the name of the parameter last met, which is $ in $$.
 	var name *syntax.Lit
+	// outer is where the last ${…} that is in no other one ends.
+	var outer uint
 	syntax.Walk(x, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.CmdSubst, *syntax.ProcSubst:
 			return false
+		case *syntax.ArithmExp:
+			// No pattern inside a $[…] is passed over, whatever holds it.
+			if n.Bracket {
+				outer = max(outer, n.End().Offset())
+			}
 		case *syntax.ParamExp:
 			name = n.Param
+			if passes && n.Pos().Offset() >= outer {
+				outer = n.End().Offset()
+				if w := textPattern(n, subscript); w != nil {
+					read[w] = true
+				}
+			}
+		case *syntax.Word:
+			return !found && !read[n]
 		case *syntax.Lit:
 			found = found || n != name && strings.ContainsAny(n.Value, "$`")
 		case *syntax.SglQuoted:
@@ -192,6 +219,102 @@ func quotesExpansion(x syntax.ArithmExpr) bool {
 		return !found
 	})
 	return found
+}
+
+// passesPatterns says whether the last of around holds arithmetic in which the quoted text of a pattern
+// stays text: a $((…)), a subscript of a parameter or of an assignment, or the offset or length of a ${…},
+// in no other ${…}.
+func passesPatterns(around []syntax.Node) bool {
+	switch n := around[len(around)-1].(type) {
+	case *syntax.ArithmExp:
+		if n.Bracket {
+			return false
+		}
+	case *syntax.ParamExp, *syntax.Assign:
+	default:
+		return false
+	}
+	return !slices.ContainsFunc(around[:len(around)-1], func(a syntax.Node) bool {
+		_, ok := a.(*syntax.ParamExp)
+		return ok
+	})
+}
+
+// subscript says whether x, a part of n, is the subscript of an assignment or of a parameter.
+func subscript(n syntax.Node, x syntax.ArithmExpr) bool {
+	switch n := n.(type) {
+	case *syntax.Assign:
+		return x == n.Index
+	case *syntax.ParamExp:
+		return x == n.Index
+	default:
+		return false
+	}
+}
+
+// textPattern is the pattern of p's #, ##, %, %%, / or // where it is made of plain text, '…' and "…"
+// alone, none of them with a }, and each $ and backquote outside '…' has a backslash before it; else nil.
+// It is nil too for a / or // pattern with a / in a quoted part, and in a subscript for a pattern with a
+// , anywhere in it.
+func textPattern(p *syntax.ParamExp, subscript bool) *syntax.Word {
+	var w *syntax.Word
+	switch {
+	case p.Repl != nil:
+		w = p.Repl.Orig
+	case p.Exp != nil:
+		switch p.Exp.Op {
+		case syntax.RemSmallPrefix, syntax.RemLargePrefix, syntax.RemSmallSuffix, syntax.RemLargeSuffix:
+			w = p.Exp.Word
+		default:
+		}
+	}
+	if w == nil {
+		return nil
+	}
+	anywhere := "}"
+	if subscript {
+		anywhere += ","
+	}
+	quoted := anywhere
+	if p.Repl != nil {
+		quoted += "/"
+	}
+	for _, part := range w.Parts {
+		if !textPart(part, anywhere, quoted) {
+			return nil
+		}
+	}
+	return w
+}
+
+// textPart says whether part of a pattern is plain text with no byte of anywhere, or '…' or "…" with
+// none of quoted, and holds no $ or backquote that runs.
+func textPart(part syntax.WordPart, anywhere, quoted string) bool {
+	text := func(part syntax.WordPart, not string) bool {
+		l, ok := part.(*syntax.Lit)
+		return ok && !strings.ContainsAny(l.Value, not) && !unescapedExpansion(l.Value)
+	}
+	switch q := part.(type) {
+	case *syntax.SglQuoted:
+		return !q.Dollar && !strings.ContainsAny(q.Value, quoted)
+	case *syntax.DblQuoted:
+		return !q.Dollar && !slices.ContainsFunc(q.Parts, func(p syntax.WordPart) bool { return !text(p, quoted) })
+	default:
+		return text(part, anywhere)
+	}
+}
+
+// unescapedExpansion says whether t holds a $ or a backquote that no backslash takes.
+func unescapedExpansion(t string) bool {
+	for i := 0; i < len(t); i++ {
+		switch t[i] {
+		case '\\':
+			i++
+		case '$', '`':
+			return true
+		}
+	}
+	return false
 }
 
 // runsInQuotes says whether q, the last of around, may be no quoting to Bash, so that it runs what q

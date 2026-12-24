@@ -432,11 +432,6 @@ func TestCommandsRefusesSomeOrdinaryTexts(t *testing.T) {
 			": \"${v#'${'}\"\n",
 			": \"${v#'{'}\"\n",
 		},
-		{
-			"an escaped $ in a pattern inside arithmetic",
-			"echo $(( ${price//\\$/} * 100 ))\n",
-			"p=${price//\\$/}\necho $(( p * 100 ))\n",
-		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -446,6 +441,75 @@ func TestCommandsRefusesSomeOrdinaryTexts(t *testing.T) {
 			if _, err := bash.Commands(c.read, bash.Limits{}); err != nil {
 				t.Errorf("%q: %v", c.read, err)
 			}
+		})
+	}
+}
+
+// What it costs when the first rows fail: an ordinary text is refused. Those above the table are read,
+// and those in it are refused.
+func TestCommandsPassesOverAQuotedPatternInArithmetic(t *testing.T) {
+	t.Parallel()
+	const run = "$(echo RAN >&2)"
+	for _, op := range []string{"#", "##", "%", "%%", "/", "//"} {
+		sum := func(p string) string { return ": $(( ${v" + op + p + "} ))\n" }
+		if got := read(t, sum(run), bash.Limits{}); !slices.Contains(got, "echo|RAN") {
+			t.Errorf("%q: %v, want echo RAN", sum(run), got)
+		}
+		for _, p := range []string{"'" + run + "'", `\$\(echo\ RAN\)`, `"\$(echo RAN >&2)"`} {
+			read(t, sum(p), bash.Limits{})
+		}
+	}
+	for _, line := range []string{
+		"echo $(( ${price//\\$/} * 100 ))\n",
+		": \"$(( ${v#'`'} ))\"\n",
+		"a[${v//\\$/}]=1\n",
+		": ${a[${v#'$'}]}\n",
+		": \"${w:${v#'$(echo RAN >&2)'}}\"\n",
+		": ${w:0:${v%'$(echo RAN >&2)'}}\n",
+		": <<E\n$(( ${v#'$(echo RAN >&2)'} )) ${w:${v//\\$/}}\nE\n",
+		": $(( ${v/x\\/\\$\\(echo\\ RAN\\)/} ))\n",
+		": $(( ${v#'x/$(echo RAN >&2)'} ))\n",
+		": $(( ${v#,'$(echo RAN >&2)'} ))\n",
+		": ${w:${v#,'$(echo RAN >&2)'}}\n",
+		"a[1,${v#'$(echo RAN >&2)'}]=1\n",
+		"a[${v#'$(echo RAN >&2)'},1]=1\n",
+	} {
+		read(t, line, bash.Limits{})
+	}
+	for _, c := range []struct{ name, line string }{
+		{"a replacement", ": $(( ${v/x/'$(echo RAN >&2)'} ))\n"},
+		{"a default word", ": $(( ${u:-'$(echo RAN >&2)'} ))\n"},
+		{"a default word in the pattern, in \"…\"", ": $(( ${v#\"${u:-'$(echo RAN >&2)'}\"} ))\n"},
+		{"a quoted } in the pattern", ": $(( ${v#'}$(echo RAN >&2)'} ))\n"},
+		{"an escaped } in the pattern", ": $(( ${v#\\}\\$} ))\n"},
+		{"a $'…' in an offset in \"…\"", ": \"${w:${v#$'$(echo RAN >&2)'}}\"\n"},
+		{"a $'…' in a subscript in \"…\"", ": \"${a[${v#$'$(echo RAN >&2)'}]}\"\n"},
+		{"a pattern with another expansion in it", ": $(( ${v#${w}'$(echo RAN >&2)'} ))\n"},
+		{"a pattern in a default word", ": $(( ${u:-${v#'$(echo RAN >&2)'}} ))\n"},
+		{"arithmetic in a default word", ": \"${u:-$(( ${v#'$(echo RAN >&2)'} ))}\"\n"},
+		{"((…))", "(( ${v#'$(echo RAN >&2)'} ))\n"},
+		{"$[…]", ": $[ ${v#'$(echo RAN >&2)'} ]\n"},
+		{"for ((…))", "for (( i=${v#'$(echo RAN >&2)'}; 0; )); do :; done\n"},
+		{"the subscript of an element", "a=([${v//\\$/}]=1)\n"},
+		{"$((…)) in ((…))", "(( $(( ${v//\\$/} )) ))\n"},
+		{"a / in '…' in a pattern", ": $(( ${v/'x/$(echo RAN >&2)'/} ))\n"},
+		{"a / in \"…\" in a pattern", "declare a[${v/\"x/\\$(echo RAN >&2)\"/}]=1\n"},
+		{"a / in a pattern in a subscript", "a[${v//'x/$(echo RAN >&2)'/}]=1\n"},
+		{"a / in a pattern in an offset", ": ${w:${v/'x/$(echo RAN >&2)'/}}\n"},
+		{"a comma in a pattern in a subscript", "a[${v#',$(echo RAN >&2)'}]=1\n"},
+		{"a quoted comma before the quoted text", ": ${a[${v%%',''$(echo RAN >&2)'''}]}\n"},
+		{"an escaped comma", "a[${v//\\,'$(echo RAN >&2)'}]+=1\n"},
+		{"a plain comma", "a[${v#,'$(echo RAN >&2)'}]=1\n"},
+		{"a comma in $((…)) in a subscript", "a[$(( ${v#,'$(echo RAN >&2)'} ))]=1\n"},
+		{"a comma in a subscript in $((…))", ": $(( a[${v#,'$(echo RAN >&2)'}] ))\n"},
+		{"$[…] in a subscript of an assignment", "a[$[ ${v#'$(echo RAN >&2)'} ]]=1\n"},
+		{"$[…] in a subscript of a parameter", ": ${a[$[ ${v#'$(echo RAN >&2)'} ]]}\n"},
+		{"$[…] in an offset", ": ${w:$[ ${v#'$(echo RAN >&2)'} ]}\n"},
+		{"$[…] in $((…))", ": $(( $[ ${v#'$(echo RAN >&2)'} ] ))\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			refused(t, c.line)
 		})
 	}
 }

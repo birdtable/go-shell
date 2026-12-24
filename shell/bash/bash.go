@@ -235,11 +235,15 @@ type reader struct {
 // where it is in a ${…} that is in "…", in the body of an unquoted here-document or in $((…)) or $[…], and
 // where it is in the offset or length of a ${…}. So is arithmetic that holds a $ or a backquote as quoted or
 // escaped text, or a $'…' with an escape: in $((…)), $[…], ((…)) or a for ((…)), in the offset or length of
-// a ${…}, or in a subscript of an element of a=(…), of an assignment or of a parameter. That takes in the
-// pattern of a #, ##, %, %%, / or // there, as in $(( ${price//\$/} * 100 )): write p=${price//\$/} in a
-// line before, then $(( p * 100 )). So is a # that stands right after a quoted part, a substitution, an
-// expansion or the = of an element of a=(…), and that the parser takes to start a comment. So is a $'…' with
-// one of those in a substitution that is in a ${…} in "…" or in the lines of a here-document. A substitution in "…" that holds a comment,
+// a ${…}, or in a subscript of an element of a=(…), of an assignment or of a parameter. Such text in the
+// pattern of a #, ##, %, %%, / or // is read, as in $(( ${price//\$/} * 100 )), where the arithmetic is a
+// $((…)), a subscript of an assignment or of a parameter, or the offset or length of a ${…}, and is in no
+// other ${…}, and where the pattern is made of plain text, '…' and "…" alone, none of them with a }, each
+// $ and backquote outside '…' after a backslash. For / and // none of the quoted parts has a /, and in a
+// subscript of an assignment or of a parameter the pattern has no , in it. So is a # that stands right after
+// a quoted part, a substitution, an expansion or the = of an element of a=(…), and that the parser takes to
+// start a comment. So is a $'…' with one of those in a substitution that is in a ${…} in "…" or in the lines
+// of a here-document. A substitution in "…" that holds a comment,
 // a <( or >( that holds one, and a $( with one right after an operator, with no blank, have the two counts of
 // one with a here-document, so that a parenthesis in a comment does not move the end: take the comment out of
 // the substitution, or balance its parentheses. So is a $( with a #
