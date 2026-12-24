@@ -36,7 +36,9 @@ const (
 //
 // The caller settles these first, because the text does not show them. A cd with no word goes to HOME.
 // ~, variables and globs are expanded. Where CDPATH is set, or not known to be unset, a relative word whose
-// first part is neither "." nor ".." may name a folder elsewhere: do not ask.
+// first part is neither "." nor ".." may name a folder elsewhere: do not ask. After cd -P, or cd under
+// set -P, the folder the line stands in has its links followed, which the answer of StepCDPhysical need not
+// show. Take that folder from the disk, or do not ask a later StepCD with a ".." from that answer.
 //
 // One case the text gets wrong. On Linux and macOS, where no folder is at the answer of StepCD, bash outside
 // POSIX mode and zsh take the word as written, behind the link. A guard that finds no folder there takes it
