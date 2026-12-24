@@ -11,14 +11,13 @@ import (
 
 // unsure is the error of these forms in file, the parse of s: a comment that ends in a backslash, after
 // which the parser reads on in the same command, and a here-document that ends refuses. Bash reads on
-// after such a comment's line.
-func (s script) unsure(file *syntax.File) (int, []overrun, error) {
+// after such a comment's line. last is as ends gives it.
+func (s script) unsure(file *syntax.File) (last int, later []overrun, err error) {
 	docs, err := s.hereDocs(file)
 	if err != nil {
 		return 0, nil, err
 	}
-	later, err := s.ends(docs)
-	return len(docs), later, err
+	return s.ends(docs)
 }
 
 // parsedDoc is a here-document of a script, as the parser has it.
@@ -247,20 +246,21 @@ func reads(n, under syntax.Node) bool {
 // ends is the error of a here-document of docs that is in backquotes, has an end word that is not one
 // plain or quoted string, or that the parser does not start and end where a search of the text does;
 // of a substitution around one that a count of its parentheses does not end where the parser does; and
-// of a substitution in the body of one that joined lines or tabs change.
-func (s script) ends(docs []parsedDoc) ([]overrun, error) {
+// of a substitution in the body of one that joined lines or tabs change. last is how many of docs end
+// at the last line of the text.
+func (s script) ends(docs []parsedDoc) (last int, later []overrun, err error) {
 	// after is, for the start of the line after an opening one, where the next of its documents starts.
 	after := map[int]int{}
 	count := newCounter(s.text)
 	for _, doc := range docs {
 		// Bash takes a backslash off some pairs in backquotes before it reads what is in them.
 		if doc.backquoted {
-			return nil, fmt.Errorf("%w: a here-document is in backquotes", ErrUnparsed)
+			return 0, nil, fmt.Errorf("%w: a here-document is in backquotes", ErrUnparsed)
 		}
 		r := doc.r
 		end, quoted, plain := endWord(r.Word)
 		if !plain {
-			return nil, fmt.Errorf("%w: a here-document's end word is not one plain or quoted string", ErrUnparsed)
+			return 0, nil, fmt.Errorf("%w: a here-document's end word is not one plain or quoted string", ErrUnparsed)
 		}
 		word := int(r.Word.End().Offset())
 		line := nextLine(s.text, word)
@@ -271,14 +271,17 @@ func (s script) ends(docs []parsedDoc) ([]overrun, error) {
 		d := hereDoc{text: s.text, end: end, joins: !quoted, tabs: r.Op == syntax.DashHdoc, inside: doc.inside}
 		from, to, found := d.find(start)
 		if !found || !d.parsedAt(r, word, start, from, to) {
-			return nil, fmt.Errorf("%w: a here-document may not end where it is read to", ErrUnparsed)
+			return 0, nil, fmt.Errorf("%w: a here-document may not end where it is read to", ErrUnparsed)
+		}
+		if to == len(s.text) {
+			last++
 		}
 		after[line] = min(to+1, len(s.text))
 		if err := count.document(doc, from, s.text[start:from], !quoted); err != nil {
-			return nil, err
+			return 0, nil, err
 		}
 	}
-	return count.later, nil
+	return last, count.later, nil
 }
 
 // hereDoc is what the search for the end of one here-document of text goes by.
@@ -364,8 +367,13 @@ func joinsNext(line string) bool {
 }
 
 // endWord is the text of a here-document's end word w and whether it is quoted. plain is false unless w
-// is one bare word, one '…', or one "…" with no backslash in it.
+// is one bare word, one '…', or one "…" with no backslash in it, the quoted ones with any carriage
+// returns behind them, as a line that ends in CR LF leaves them.
 func endWord(w *syntax.Word) (end string, quoted, plain bool) {
+	if crs := behindQuotes(w); crs != "" {
+		end, quoted, plain = endWord(&syntax.Word{Parts: w.Parts[:1]})
+		return end + crs, quoted, plain
+	}
 	if len(w.Parts) != 1 {
 		return "", false, false
 	}
@@ -397,6 +405,20 @@ func endWord(w *syntax.Word) (end string, quoted, plain bool) {
 		return l.Value, true, true
 	}
 	return "", false, false
+}
+
+// behindQuotes is the carriage returns that w holds behind one '…' or "…", where it holds nothing else.
+func behindQuotes(w *syntax.Word) string {
+	if len(w.Parts) != 2 {
+		return ""
+	}
+	switch w.Parts[0].(type) {
+	case *syntax.SglQuoted, *syntax.DblQuoted:
+		if l, ok := w.Parts[1].(*syntax.Lit); ok && strings.Trim(l.Value, "\r") == "" {
+			return l.Value
+		}
+	}
+	return ""
 }
 
 // bodyStart is where the lines of a here-document begin, for one whose first part the parser puts at

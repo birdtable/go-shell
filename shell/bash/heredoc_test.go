@@ -145,6 +145,9 @@ func TestCommandsRefusesACarriageReturnAtALineEndAndElsewhere(t *testing.T) {
 		{"the line itself", both},
 		{"written as escapes", "bash -c " + ansi(both)},
 		{"the last one deciding where a here-document ends", "sh <<git\\ push\\ \\#\r\ngit push #\r"},
+		{"the last one after a quoted end word's line", "cat <<'E'\r\nx\r\nE\r"},
+		{"the last one where the here-document is in a nested script", "bash -c " + ansi("cat <<E\r\nx\r\nE\r")},
+		{"the last one where only the reading without them holds the here-document", "x\\\r\n#<<E\r\nE\r"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -159,5 +162,21 @@ func refused(t *testing.T, line string) {
 	cmds, err := bash.Commands(line, bash.Limits{})
 	if cmds != nil || !errors.Is(err, bash.ErrUnparsed) {
 		t.Errorf("%q: %+v, %v, want ErrUnparsed", line, cmds, err)
+	}
+}
+
+// What it costs when this fails: Bash joins the lines of a body before it reads them, so it runs a command
+// that the caller's guard never sees.
+func TestCommandsRefusesASubstitutionOpenedOverAJoinedLineInABody(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, line string }{
+		{"a $( cut after the $", "cat <<E\n$\\\n(echo RAN >&2)\nE\n"},
+		{"a ${ cut after the $", "cat <<E\n$\\\n{y-$(echo RAN >&2)}\nE\n"},
+		{"under <<-, a tab before the (", "cat <<-E\n\t$\\\n\t(echo RAN >&2)\nE\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			refused(t, c.line)
+		})
 	}
 }
