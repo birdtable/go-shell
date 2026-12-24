@@ -105,6 +105,10 @@ func evaluates(words []word) error {
 		found = slices.ContainsFunc(args, anywhere)
 	case "declare", "typeset", "local", "export":
 		found = slices.ContainsFunc(args, word.inName) || valuesEvaluated(words) && slices.ContainsFunc(args, anywhere)
+	case "unset":
+		// Under -f and -n a word names a function or a reference, and nothing in it is expanded.
+		names := operands(args, "")
+		found = !hasOption(args[:len(args)-len(names)], "fn") && slices.ContainsFunc(names, anywhere)
 	case "read":
 		found = slices.ContainsFunc(operands(args, "adinNptu"), anywhere)
 	case "getopts":

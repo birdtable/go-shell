@@ -366,6 +366,13 @@ func TestCommandsRefusesACommentThatMovesTheEndAfterAnOperator(t *testing.T) {
 		{"after the opening of >(", ": >(" + moved},
 		{"after ; and a blank in <(", ": <(:; " + moved},
 		{"on its own line in >(", ": >(\n" + moved},
+		{"after a blank in <(", "cat <(: # ) $(echo RAN >&2)\n)\n"},
+		{"after a blank in >(", "echo hi > >(cat # )$(echo RAN >&2)\n)\n"},
+		{"after two blanks in <(", "while read l; do :; done < <(echo a  # see 1) $(echo RAN >&2)\n)\n"},
+		{"in <( in $(", "x=$(cat <(: # ) $(echo RAN >&2)\n))\n"},
+		{"in >( in $(", "x=$(echo hi > >(cat # )$(echo RAN >&2)\n))\n"},
+		{"in <( in a here-document", "cat <<F\n$(cat <(: # ) $(echo RAN >&2)\n))\nF\n"},
+		{"in >( in a here-document", "cat <<F\n$(echo hi > >(cat # )$(echo RAN >&2)\n))\nF\n"},
 		{"where no shell runs it", "x=$(case a in a) :;;#) ; echo RAN >&2\n;; esac\n)\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

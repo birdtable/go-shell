@@ -241,7 +241,7 @@ type reader struct {
 // the substitution, or balance its parentheses. So is a $( with a #
 // right after it: put a blank or a line end after the $(. So is a quoted or escaped $ or backquote inside
 // the […] of a word that Bash evaluates again: of let, of a comparison or -v in [[ ]], of test -v, printf -v,
-// read, declare, typeset, local, export, getopts and wait -p, and in a value under declare -i or -n, also
+// read, declare, typeset, local, export, getopts, unset and wait -p, and in a value under declare -i or -n, also
 // behind builtin and command; set it in a variable in a line before.
 // So is a quoted or escaped $ or backquote in a quoted (…) value of declare, typeset or local, and of
 // export or readonly with -a or -A: Bash may take it for the elements of an array. Set it in a variable in
