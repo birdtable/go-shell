@@ -47,6 +47,8 @@ jobs:
       fuzztime: 2m
       # task ci-checks is the warm build and task ci, 45 minutes on Windows, which a Linux runner does not stand in for.
       extra-checks: '[{"task":"ci-checks", "timeout":45, "systems":["windows-latest"]}]'
+      # shell's StartupArgv tests run zsh, which the Ubuntu runner lacks.
+      system-packages: zsh
   hunt:
     if: ${{ inputs.test }}
     uses: birdtable/ci/.github/workflows/go-flake-hunt.yml@main
