@@ -114,15 +114,16 @@ func TestStartupArgvRunsAFunctionAndNoAlias(t *testing.T) {
 func TestStartupArgvUnderAStartupFileThatSetsItsArguments(t *testing.T) {
 	t.Parallel()
 	for _, program := range startupShells() {
-		want := "given\n"
+		// zsh replaces them. bash does by its version: macOS's 3.2 gives "given", Ubuntu's gives "replaced".
+		wants := []string{"given\n", "replaced\n"}
 		if filepath.Base(program) == "zsh" {
-			want = "replaced\n"
+			wants = []string{"replaced\n"}
 		}
 		// The words stand for path, then argv.
 		rc := "set -- /usr/bin:/bin /bin/echo replaced\n"
 		out, code := throughStartup(t, program, rc, "/usr/bin:/bin", nil, []string{"/bin/echo", "given"})
-		if code != 0 || out != want {
-			t.Errorf("through %s: %q, exit %d, want %q", program, out, code, want)
+		if code != 0 || !slices.Contains(wants, out) {
+			t.Errorf("through %s: %q, exit %d, want one of %q", program, out, code, wants)
 		}
 	}
 }

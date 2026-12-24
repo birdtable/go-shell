@@ -35,10 +35,10 @@ const startupLine = `export PATH="$1"; shift; "$@"`
 //   - A startup file can change what runs, its PATH and the exit code, so what is said of them above holds only as
 //     far as the file lets it. For example: a function with the program's name runs in its place; an alias or a
 //     function named export or shift can stand in for the script's own; "readonly PATH" leaves the file's PATH in
-//     bash and runs nothing in zsh; a zsh file that runs "set --" or "shift" changes path and argv; and an EXIT trap
-//     can change the exit code.
-//   - With bash, SIGTERM sent to the started process alone is ignored while the program runs, so a caller signals
-//     the process group.
+//     bash and runs nothing in zsh; a file that runs "set --" or "shift" changes path and argv in zsh, and may in
+//     bash too, by its version; and an EXIT trap can change the exit code.
+//   - A SIGTERM to the shell may be ignored, by bash and by a zsh that runs a function, and under macOS's bash 3.2
+//     one to the shell's process group does not reach the program either.
 //   - With no terminal, bash may say on stderr that it has no job control.
 func StartupArgv(program, path string, argv []string) ([]string, error) {
 	name := programName(program)
