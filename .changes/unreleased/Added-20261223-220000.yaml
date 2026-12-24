@@ -1,3 +1,0 @@
-kind: Added
-body: "shell's ErrOtherSystem: ProgramDialect's error for wsl and wslhost on Windows now wraps it, beside ErrNoDialect, so a caller can tell another system's shell from a shell with no dialect."
-time: 2026-12-23T22:00:00Z

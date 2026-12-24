@@ -1,3 +1,0 @@
-kind: Added
-body: shell's StartupArgv is the argument list that runs an argv through bash or zsh with its interactive startup files read first and a given PATH after them, so a function in those files is what runs; it is for POSIX systems, and no guard uses it.
-time: 2026-12-23T22:08:00Z
