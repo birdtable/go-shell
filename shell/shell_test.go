@@ -38,6 +38,24 @@ func TestQuoteLines(t *testing.T) {
 		{"cmd space", shell.Cmd, []string{"echo", "a b", ""}, `echo ^"a b^" ^"^"`},
 		{"cmd quote and backslashes", shell.Cmd, []string{"x", `a\"b`, `a b\`}, `x ^"a\\\^"b^" ^"a b\\^"`},
 		{"cmd metacharacters", shell.Cmd, []string{"x", "a&b|c<d>e(f)g^h"}, "x a^&b^|c^<d^>e^(f^)g^^h"},
+		{"cmd program with a space", shell.Cmd, []string{`C:\a b\x.exe`, "c d"}, `"C:\a b\x.exe" ^"c d^"`},
+		{"cmd program with a slash", shell.Cmd, []string{`a/b.exe`, "a=b"}, `"a/b.exe" a=b`},
+		{"cmd program with an equals sign", shell.Cmd, []string{`a=b.exe`}, `"a=b.exe"`},
+		{"cmd program with a comma", shell.Cmd, []string{`a,b.exe`}, `"a,b.exe"`},
+		{"cmd program with a semicolon", shell.Cmd, []string{`a;b.exe`}, `"a;b.exe"`},
+		{"cmd program read as a label", shell.Cmd, []string{":x"}, `":x"`},
+		{"cmd program read as an at", shell.Cmd, []string{"@x"}, `"@x"`},
+		{"cmd program with metacharacters", shell.Cmd, []string{`C:\a&b^(c)\x.exe`}, `C:\a^&b^^^(c^)\x.exe`},
+		{"cmd program with a space and a metacharacter", shell.Cmd, []string{`C:\a & b\x.exe`}, `"C:\a & b\x.exe"`},
+		{"cmd program outside ASCII", shell.Cmd, []string{`C:\é\x.exe`}, `"C:\é\x.exe"`},
+		{"cmd program with a plus", shell.Cmd, []string{`ver+x.exe`}, `"ver+x.exe"`},
+		{"cmd program with an opening bracket", shell.Cmd, []string{`ver[x.exe`}, `"ver[x.exe"`},
+		{"cmd program with a closing bracket", shell.Cmd, []string{`ver]x.exe`}, `"ver]x.exe"`},
+		{"cmd program behind a built-in and a dot", shell.Cmd, []string{"echo.x"}, `"echo.x"`},
+		{"cmd program in a folder named as a built-in", shell.Cmd, []string{`ver\argv`}, `"ver\argv"`},
+		{"cmd program named as a built-in in capitals", shell.Cmd, []string{"VER.EXE"}, `"VER.EXE"`},
+		{"cmd program that is no built-in", shell.Cmd, []string{"git.exe"}, "git.exe"},
+		{"cmd program named as a built-in in a folder", shell.Cmd, []string{`C:\x\ver.exe`}, `C:\x\ver.exe`},
 		{"empty argv", shell.POSIX, nil, ""},
 	}
 	for _, c := range cases {
@@ -164,4 +182,16 @@ func TestQuoteCmdLeavesNoBareMetacharacter(t *testing.T) {
 // cmdSafe is nasty without what cmd refuses.
 func cmdSafe() []string {
 	return slices.DeleteFunc(nasty(), func(a string) bool { return strings.ContainsAny(a, "%!") })
+}
+
+func TestQuoteRefusesAQuoteInCmdsProgramName(t *testing.T) {
+	t.Parallel()
+	for name, quote := range map[string]func(shell.Dialect, []string) (string, error){"Quote": shell.Quote, "QuoteInFile": shell.QuoteInFile} {
+		if _, err := quote(shell.Cmd, []string{`a"b`, "x"}); !errors.Is(err, shell.ErrCmdChar) {
+			t.Errorf("%s: a double quote in the first word: %v, want ErrCmdChar", name, err)
+		}
+		if _, err := quote(shell.Cmd, []string{"x", `a"b`}); err != nil {
+			t.Errorf("%s: a double quote in a later word: %v", name, err)
+		}
+	}
 }

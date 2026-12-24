@@ -37,6 +37,8 @@ jobs:
       lint-goos: '["linux", "darwin", "windows"]'
       extra-checks: '[{"task":"ci-checks", "paths":["**"]}, {"task":"ci-msys", "systems":["windows-latest"], "timeout":10, "paths":["**"]}]'
       proof-from-label: true
+      # shell's StartupArgv tests run zsh, which the Ubuntu runner lacks.
+      system-packages: zsh
   verdict:
     if: ${{ !github.event.repository.private && always() && github.event_name != 'push' }}
     needs: [ci]

@@ -76,6 +76,28 @@ func TestProgramDialectIsTheDialectOfAShellsName(t *testing.T) {
 	}
 }
 
+// What it costs when this fails: a guard takes a way into another system's shell for a shell it merely writes no
+// dialect for.
+func TestProgramDialectTellsAnotherSystemsShell(t *testing.T) {
+	t.Parallel()
+	for _, program := range []string{"wsl", "wsl.exe", "WSL.EXE", "wslhost", "wslhost.exe", `C:\Windows\System32\wsl.exe`} {
+		d, err := shell.ProgramDialect(shell.SystemWindows, program)
+		if d != 0 || !errors.Is(err, shell.ErrOtherSystem) || !errors.Is(err, shell.ErrNoDialect) {
+			t.Errorf("ProgramDialect(SystemWindows, %q) = %v, %v, want 0, ErrOtherSystem and ErrNoDialect", program, d, err)
+		}
+	}
+	for _, program := range []string{"fish", "nu", "bash", "pwsh", "cmd", "ssh", "git"} {
+		if _, err := shell.ProgramDialect(shell.SystemWindows, program); errors.Is(err, shell.ErrOtherSystem) {
+			t.Errorf("ProgramDialect(SystemWindows, %q) = %v, want no ErrOtherSystem", program, err)
+		}
+	}
+	for _, program := range []string{"wsl", "wslhost", "fish"} {
+		if _, err := shell.ProgramDialect(shell.SystemUnix, program); errors.Is(err, shell.ErrOtherSystem) {
+			t.Errorf("ProgramDialect(SystemUnix, %q) = %v, want no ErrOtherSystem", program, err)
+		}
+	}
+}
+
 // What it costs when this fails: a program asks for the paths of another system than the one it runs on.
 func TestLocalSystemIsTheSystemOfTheProcess(t *testing.T) {
 	t.Parallel()

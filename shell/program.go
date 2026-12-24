@@ -9,6 +9,9 @@ import (
 // ErrNoDialect is a shell go-shell writes no dialect for. Quoting for POSIX there is not safe.
 var ErrNoDialect = errors.New("shell: no dialect")
 
+// ErrOtherSystem is a program that leads into a shell of another system. What returns it wraps ErrNoDialect too.
+var ErrOtherSystem = errors.New("shell: another system's shell")
+
 // errSystem is a System that is neither of the two.
 var errSystem = errors.New("shell: unknown system")
 
@@ -19,9 +22,14 @@ var errSystem = errors.New("shell: unknown system")
 //   - bash, rbash, sh, zsh, dash, ash, ksh, ksh93, mksh and any busybox* are POSIX on SystemUnix and MSYS on SystemWindows.
 //   - pwsh, pwsh-preview and pwsh-lts are PowerShell on both.
 //   - cmd is Cmd and powershell is PowerShell on SystemWindows.
-//   - fish, csh, tcsh, xonsh, nu and elvish, and on SystemWindows wsl and wslhost, which can run any shell, are
-//     shells with no dialect here: 0 and an error that wraps ErrNoDialect.
+//   - fish, csh, tcsh, xonsh, nu and elvish are shells with no dialect here: 0 and an error that wraps ErrNoDialect.
+//   - wsl and wslhost on SystemWindows lead into a shell of another system: 0 and an error that wraps ErrOtherSystem
+//     and ErrNoDialect.
 //   - Any other name is no shell known here: 0 and nil. On SystemUnix that includes cmd, powershell, wsl and wslhost.
+//
+// ErrOtherSystem is no list of all ways out. ssh, docker and the launcher of a WSL distribution (ubuntu.exe) are not
+// known here, so a guard that finds no ErrOtherSystem knows nothing yet. The name bash can't tell: the bash.exe in
+// Windows's System32 starts WSL, and is MSYS here by its name.
 //
 // Under WSL the System is SystemUnix and cmd, powershell and wsl still start the Windows shells, though each is no
 // shell known here. The first word of busybox is an applet, so its -c is not always the -c of sh.
@@ -40,9 +48,7 @@ func ProgramDialect(s System, program string) (Dialect, error) {
 		// say: the MSYS line is harmless where nothing is rewritten.
 		posixShell = MSYS
 	}
-	name := strings.TrimRight(program[strings.LastIndexAny(program, `/\:`)+1:], ". ")
-	// ToLower leaves ſ.
-	name = strings.TrimSuffix(strings.ReplaceAll(strings.ToLower(name), "ſ", "s"), ".exe")
+	name := programName(program)
 	switch name {
 	case "bash", "rbash", "sh", "zsh", "dash", "ash", "ksh", "ksh93", "mksh":
 		return posixShell, nil
@@ -58,6 +64,7 @@ func ProgramDialect(s System, program string) (Dialect, error) {
 		case "powershell":
 			return PowerShell, nil
 		}
+		return 0, fmt.Errorf("%w for %q: %w", ErrNoDialect, program, ErrOtherSystem)
 	case "fish", "csh", "tcsh", "xonsh", "nu", "elvish":
 	default:
 		if strings.HasPrefix(name, "busybox") {
@@ -66,4 +73,11 @@ func ProgramDialect(s System, program string) (Dialect, error) {
 		return 0, nil
 	}
 	return 0, fmt.Errorf("%w for %q", ErrNoDialect, program)
+}
+
+// programName is the name ProgramDialect reads in program.
+func programName(program string) string {
+	name := strings.TrimRight(program[strings.LastIndexAny(program, `/\:`)+1:], ". ")
+	// ToLower leaves ſ.
+	return strings.TrimSuffix(strings.ReplaceAll(strings.ToLower(name), "ſ", "s"), ".exe")
 }
