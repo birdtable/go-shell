@@ -67,3 +67,8 @@ shell/bash	TestCommandsStripsWrappersAndTheirOptions	all	Commands leaves out lea
 shell/bash	TestCommandsTakesOffSudosRun	all	The word run after sudo's options is taken off with sudo, and after -- it is the command.
 shell/bash	TestCommandsTakesQuotedTextAndHeredocsAsData	all	Commands takes a quoted string, a comment and the text of a heredoc that feeds no shell as data.
 shell/bash	TestEveryShellCommandsReadsIsAShellToProgramDialect	all	Every shell whose -c script Commands reads is a POSIX shell to ProgramDialect, and every POSIX name of ProgramDialect, busybox under any name of its own among them, has its script read or is listed with a reason.
+shell/bash	TestReadGivesArithmeticAndOptions	all	Read gives each arithmetic text a line writes, as written, and each option it switches with set and shopt or starts a shell with.
+shell/bash	TestReadGivesNoEmptyValueForATextThatIsNotKnown	all	A text of Read's that is not known answers false, never an empty value that is known.
+shell/bash	TestReadGivesTheNamesALineAssigns	all	Read gives the names a line assigns, each value where the line alone gives it.
+shell/bash	TestReadGivesWhatALaterEndShows	all	Read gives the assignments and arithmetic that stand only where a substitution ends later than the first reading has it.
+shell/bash	TestReadRefusesAndRunsWhatCommandsDoes	all	Read refuses what Commands refuses, and gives the commands Commands gives.

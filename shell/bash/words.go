@@ -48,7 +48,7 @@ func unquote(s script, w *syntax.Word) (word, error) {
 		}
 		b.WriteString(text)
 	}
-	out := word{text: b.String(), literal: literal && !found.expands, expanded: expanded, evaluated: evaluatedAt(b.String(), expanded), dollar: dollarAt(b.String(), expanded), one: one && !found.expands}
+	out := word{text: b.String(), literal: literal && !found.expands, expanded: expanded, evaluated: evaluatedAt(b.String(), expanded), written: source(s, w), dollar: dollarAt(b.String(), expanded), one: one && !found.expands, braced: found.braced}
 	// Quote removal moves the bytes, so a word that holds any of what the shell around s expands is
 	// taken as expanded from end to end.
 	if s.holds(w) {
@@ -81,7 +81,8 @@ type scan struct {
 	// before is the unquoted character just before, or 0.
 	before               byte
 	bracket, brace, list bool
-	expands              bool
+	// expands is true for any of them, braced for a brace list.
+	expands, braced bool
 }
 
 // bare is unquoted text with its backslashes removed.
@@ -120,6 +121,7 @@ func (s *scan) take(c byte) {
 		s.list = s.list || s.brace && s.before == '.'
 	case '}':
 		s.expands = s.expands || s.list
+		s.braced = s.braced || s.list
 	case '~':
 		s.expands = s.expands || s.before == '=' || s.before == ':'
 	}
