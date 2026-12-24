@@ -37,8 +37,8 @@ const startupLine = `export PATH="$1"; shift; "$@"`
 //     function named export or shift can stand in for the script's own; "readonly PATH" leaves the file's PATH in
 //     bash and runs nothing in zsh; a zsh file that runs "set --" or "shift" changes path and argv; and an EXIT trap
 //     can change the exit code.
-//   - With bash, SIGTERM sent to the started process alone is ignored while the program runs, so a caller signals
-//     the process group.
+//   - A SIGTERM to the shell may be ignored, by bash and by a zsh that runs a function, and under macOS's bash 3.2
+//     one to the shell's process group does not reach the program either.
 //   - With no terminal, bash may say on stderr that it has no job control.
 func StartupArgv(program, path string, argv []string) ([]string, error) {
 	name := programName(program)
