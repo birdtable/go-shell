@@ -37,7 +37,7 @@ shell	TestStartupArgvIsTheShellsArgumentList	all	StartupArgv is program -i +m -c
 shell	TestStartupArgvRefuses	all	StartupArgv refuses every shell but bash and zsh, with ErrNoDialect for one there is no dialect for, an empty argv and a NUL in the path or an argument.
 shell	TestStartupArgvRunsAFunctionAndNoAlias	darwin,linux	Through StartupArgv a function of the startup file runs and an alias does not, a builtin runs as one, and the exit code comes back, with no terminal.
 shell	TestStartupArgvSetsPathAfterTheStartupFiles	darwin,linux	Through StartupArgv a program gets the PATH given, whatever the startup file sets and where the caller's environment has none.
-shell	TestStartupArgvUnderAStartupFileThatSetsItsArguments	darwin,linux	A startup file that runs set -- replaces the path and argv of StartupArgv in zsh and not in bash.
+shell	TestStartupArgvUnderAStartupFileThatSetsItsArguments	darwin,linux	A startup file that runs set -- replaces the path and argv of StartupArgv in zsh, and in some versions of bash.
 shell	TestSystemAndShellPathLeaveAUnixPathAsItIs	all	On SystemUnix SystemPath and ShellPath never refuse: a path is as it is, and a relative one is joined to the folder given.
 shell	TestSystemPathPlacesWhatTextPlaces	all	SystemPath on Windows places a drive path and a share path, and a relative one from a folder that is placed.
 shell	TestSystemPathRefusesWhatTextDoesNotPlace	all	SystemPath on Windows answers ErrUnplaced and no path for whatever text does not surely place, a climb above the drive among it.
