@@ -32,7 +32,10 @@ const startupLine = `export PATH="$1"; shift; "$@"`
 //     not .bash_profile, .zprofile or .profile.
 //   - Startup files run any code: they can print to stdout, ask a question, take seconds or end the shell. A caller
 //     that reads stdout reads what they print too. A guard must never use this call.
-//   - A zsh startup file that runs "set --" replaces path and argv with its own words.
+//   - A startup file can change what runs, its PATH and the exit code, so what is said of them above holds only as
+//     far as the file lets it. For example, "readonly PATH" leaves the file's PATH in bash and runs nothing in zsh,
+//     a function or an alias named shift runs in place of the builtin, and a zsh file that runs "set --" replaces
+//     path and argv with its own words.
 //   - With no terminal, bash may say on stderr that it has no job control.
 func StartupArgv(program, path string, argv []string) ([]string, error) {
 	name := programName(program)
