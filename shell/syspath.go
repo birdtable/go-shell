@@ -40,9 +40,9 @@ var ErrUnplaced = errors.New("shell: path not placed")
 //
 // A ".." after a link is read two ways. On SystemUnix the system follows the link first, so link/.. is the folder
 // that holds what link names. On SystemWindows a native program that opens the answer reads it from the text, so
-// link/.. is the folder that holds link. Git Bash does not always: behind a junction, its cat and its cd -P read
-// C:/x/link/.. from the text, and /c/x/link/.. and a relative link/.. behind the junction. So a guard of a Git Bash
-// line holds a cat or a cd -P for either folder.
+// link/.. is the folder that holds link. Git Bash and its own programs do not always: behind a junction, its cat and
+// its cd -P read C:/x/link/.. from the text, and /c/x/link/.. and a relative link/.. behind the junction. So a guard
+// of a Git Bash line holds it for either folder.
 //
 // Without -P and set -P, the cd of bash takes link/.. from the text on both, with one exception on Linux and
 // macOS: where no folder is where the text says, bash outside POSIX mode takes the word as written, behind the
