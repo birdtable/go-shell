@@ -513,3 +513,41 @@ func TestCommandsPassesOverAQuotedPatternInArithmetic(t *testing.T) {
 		})
 	}
 }
+
+func TestCommandsRefusesAnExpansionAfterAQuotedSlash(t *testing.T) {
+	t.Parallel()
+	const run = "$(echo RAN >&2)"
+	for _, op := range []string{"/", "//", "/#", "/%"} {
+		for _, p := range []string{"'x/" + run + "'", `"x/\$(echo RAN >&2)"`, "$'x/" + run + "'"} {
+			e := "${v" + op + p + "/}"
+			for _, line := range []string{": " + e + "\n", ": \"" + e + "\"\n", "cat <<E\n" + e + "\nE\n"} {
+				refused(t, line)
+			}
+		}
+	}
+	for _, line := range []string{
+		"x=${v//'x/" + run + "'/}\n",
+		": ${v/'x/`echo RAN >&2`'/}\n",
+		": ${v/'x/'\\$\\(echo\\ RAN\\)/}\n",
+		": ${v/'a/b'/'" + run + "'}\n",
+		": ${v/'a/'b'" + run + "'/}\n",
+		": ${v/${y:-'x/" + run + "'}/}\n",
+		": ${v/$'x\\x2f" + run + "'/}\n",
+		": ${v/$'\\u0041'/}\n",
+	} {
+		refused(t, line)
+	}
+	for _, line := range []string{
+		": ${v/x\\/'" + run + "'/}\n",
+		": ${v/'a/b'/c}\n",
+		": ${v//'/'/\\\\}\n",
+		": ${v//\"/\"/_}\n",
+		": ${v//$'\\n'/ }\n",
+		": ${v/'$x'/a/b}\n",
+		": ${v/a/'x/" + run + "'}\n",
+		": ${v/'a/b'/$x}\n",
+		": ${v/'a/b'/\"$x\"}\n",
+	} {
+		read(t, line, bash.Limits{})
+	}
+}

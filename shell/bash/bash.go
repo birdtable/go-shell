@@ -231,6 +231,10 @@ type reader struct {
 // $[…], ((…)), a for ((…)) or an assignment's subscript, the line is ErrUnparsed, as is one with a $' in
 // a here-document of a substitution in the body of another.
 //
+// A ${…} with / or // is ErrUnparsed, wherever it stands, where a $ or a backquote stands as quoted or
+// escaped text after a / that is in quotes in its pattern. So is one whose pattern has a $'…' with \u or \U
+// and a hex digit, \c?, \c\\, \c at the end, or \c before a byte 0x01 or 0x80 or above: write the character itself.
+//
 // A '…' with a $(, ${, $[ or backquote, or a $'…' with an escape that may stand for one, is ErrUnparsed
 // where it is in a ${…} that is in "…", in the body of an unquoted here-document or in $((…)) or $[…], and
 // where it is in the offset or length of a ${…}. So is arithmetic that holds a $ or a backquote as quoted or
@@ -238,7 +242,7 @@ type reader struct {
 // a ${…}, or in a subscript of an element of a=(…), of an assignment or of a parameter. Such text in the
 // pattern of a #, ##, %, %%, / or // is read, as in $(( ${price//\$/} * 100 )), where the arithmetic is a
 // $((…)), a subscript of an assignment or of a parameter, or the offset or length of a ${…}, and is in no
-// other ${…}, and where the pattern is made of plain text, '…' and "…" alone, none of them with a }, each
+// $[…] and no other ${…}, and where the pattern is made of plain text, '…' and "…" alone, none of them with a }, each
 // $ and backquote outside '…' after a backslash. For / and // none of the quoted parts has a /, and in a
 // subscript of an assignment or of a parameter the pattern has no , in it. A # that stands right after
 // a quoted part, a substitution, an expansion or the = of an element of a=(…), and that the parser takes to

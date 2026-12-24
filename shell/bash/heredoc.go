@@ -70,6 +70,8 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, []substitution, error)
 			}
 		case *syntax.SglQuoted:
 			err = cmp.Or(singleRuns(n, around, read), err)
+		case *syntax.ParamExp:
+			err = cmp.Or(replaceRuns(n), err)
 		case *syntax.Redirect:
 			if n.Op == syntax.Hdoc || n.Op == syntax.DashHdoc {
 				docs = append(docs, inSubstitutions(n, around))
@@ -181,6 +183,67 @@ var errOpeningHash = fmt.Errorf("%w: a $( with a # right after it; put a blank o
 var errGluedHash = fmt.Errorf("%w: a # right after a quoted part, a substitution or the = of an array element is read as a comment; write a blank before the #, or quote it", ErrUnparsed)
 
 var errArithmetic = fmt.Errorf("%w: arithmetic or a subscript has a quoted or escaped $ or backquote; set it in a variable in a line before, a key too: then m[\"$k\"]", ErrUnparsed)
+
+var errQuotedSlash = fmt.Errorf("%w: a ${…/…} has a quoted or escaped $ or backquote after a / in quotes in its pattern; set that text in a variable in a line before", ErrUnparsed)
+
+// replaceRuns is the error of p, a ${…}, where what its / or // holds may run.
+func replaceRuns(p *syntax.ParamExp) error {
+	if p.Repl != nil && expansionAfterSlash(p.Repl) {
+		return errQuotedSlash
+	}
+	return nil
+}
+
+// expansionAfterSlash says whether r holds a $ or a backquote as text, quoted or escaped, anywhere after
+// a / that is in quotes in its pattern.
+func expansionAfterSlash(r *syntax.Replace) bool {
+	slash, found, depth := false, false, 0
+	// name is the name of the parameter last met, which is $ in $$.
+	var name *syntax.Lit
+	text := func(t string) {
+		if i := strings.IndexByte(t, '/'); !slash && i >= 0 {
+			slash, t = true, t[i+1:]
+		}
+		found = found || slash && strings.ContainsAny(t, "$`")
+	}
+	var visit func(n syntax.Node) bool
+	visit = func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.CmdSubst, *syntax.ProcSubst:
+			return false
+		case *syntax.ParamExp:
+			name = n.Param
+		case *syntax.DblQuoted:
+			depth++
+			for _, part := range n.Parts {
+				syntax.Walk(part, visit)
+			}
+			depth--
+			return false
+		case *syntax.SglQuoted:
+			t, err := quoted(n)
+			found = found || err != nil
+			text(t)
+		case *syntax.Lit:
+			switch {
+			case n == name:
+			case depth > 0:
+				text(n.Value)
+			default:
+				found = found || slash && (strings.Contains(n.Value, `\$`) || strings.Contains(n.Value, "\\`"))
+			}
+		}
+		return true
+	}
+	if r.Orig != nil {
+		syntax.Walk(r.Orig, visit)
+	}
+	// The replacement counts from its start once the pattern has such a /.
+	if slash && r.With != nil {
+		syntax.Walk(r.With, visit)
+	}
+	return found
+}
 
 // quotesExpansion says whether x holds a $ or a backquote as text, quoted or escaped, or a
 // $'…' with an escape: Bash may take the quoting off and then run what x holds. Where passes is set, the
