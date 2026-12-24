@@ -32,9 +32,37 @@ func TestCommandsReadsAWordThatIsNotEvaluatedAgain(t *testing.T) {
 	t.Parallel()
 	for _, line := range []string{
 		`read 'x'`, `declare 'a[1]'=1`, `printf -v 'a[1]' x`, `[[ "$n" -eq 1 ]]`, `read "a[$i]"`,
-		`declare -i x="a[$i]"`, `x='a[$(a)]'`, `declare x='a[$(a)]'`, `declare -i x; x='a[$(a)]'`,
+		`declare -i x="a[$i]"`, `x='a[$(a)]'`, `declare x='a[$(a)]'`, `declare x; x='a[$(a)]'`,
 		`unset 'a[1]'`, `unset "a[$i]"`, `unset -f name`, `unset -n name`, `unset -$n x`, `readonly 'a[$(a)]=1'`, `read -a 'a[$(a)]'`, `test 'a[$(a)]' -eq 1`,
 		`read -p '[y/$n] ' x`, `printf -v x '[$y]'`, `[[ 'a[$(a)]' == x ]]`, `echo 'a[$(a)]'`, `getopts 'a[$]' name`,
+	} {
+		if _, err := bash.Commands(line, bash.Limits{}); err != nil {
+			t.Errorf("%q: %v, want it read", line, err)
+		}
+	}
+}
+
+// Bash reads these again after the line has read them: as arithmetic, for an integer, or as what an
+// option that the line does not show makes of them.
+func TestCommandsRefusesAWordThatMayBeEvaluatedLater(t *testing.T) {
+	t.Parallel()
+	for _, line := range []string{
+		`OPTIND='a[$(a)]'`, `HISTCMD='a[$(a)]'`, `RANDOM='a[$(a)]'`, `SRANDOM='a[$(a)]'`, `OPTIND+='a[$(a)]'`, `export OPTIND='a[$(a)]'`, `readonly OPTIND='a[$(a)]'`, `builtin export OPTIND='a[$(a)]'`, `command declare OPTIND='a[$(a)]'`,
+		`for OPTIND in 'a[$(a)]'; do :; done`, `printf -v OPTIND %s 'a[$(a)]'`, `read OPTIND <<<'a[$(a)]'`, `declare -i x; : ${x:='a[$(a)]'}`,
+		`declare -i x; x='a[$(a)]'`, `typeset -i x; x+='a[$(a)]'`, `f() { local -i x; x='a[$(a)]'; }`, `declare -i x; export x='a[$(a)]'`, `declare -ai x; x=('a[$(a)]')`, `declare -ai x; x[0]='a[$(a)]'`, `builtin declare -i x; x='a[$(a)]'`, `declare -n r=OPTIND; r='a[$(a)]'`, `declare -n r; r=OPTIND; r='a[$(a)]'`,
+		`declare -$x y='a[$(a)]'`, `declare $m y='a[$(a)]'`, `export $m y='a[$(a)]'`, `read -$n 'a[$(a)]'`, `printf $n -v 'a[$(a)]' x`, `wait $n -p 'a[$(a)]' -n`, `printf $n 'a[$(a)]' x`, `test $n 'a[$(a)]'`, `[ $n 'a[$(a)]' ]`,
+		`unset "$n"'$(a)]'`, `unset 'a[$(a)'"$n"`, `read "$n"'$(a)]'`, `printf -v 'a[$(a)'"$n" x`, `let 'a[$(a)'"$n"`, `[[ 'a[$(a)'"$n" -eq 1 ]]`, `test -v 'a[$(a)'"$n"`, `unset $(a)'$(a)]'`,
+		`export -$m x='($(a))'`, `readonly -$m x='($(a))'`,
+		`read $x <<<'a[$(a)]'`, `read -r "$x" <<<'a[$(a)]'`, `command read $x <<<'a[$(a)]'`, `read -a "$x" <<<'a[$(a)]'`, `printf -v "$x" %s 'a[$(a)]'`,
+		`eval "declare -i x"; x='a[$(a)]'`, `eval 'declare -n r=OPTIND'; r='a[$(a)]'`,
+	} {
+		if got, err := bash.Commands(line, bash.Limits{}); !errors.Is(err, bash.ErrUnparsed) {
+			t.Errorf("%q: %v, %v, want ErrUnparsed", line, got, err)
+		}
+	}
+	for _, line := range []string{
+		`OPTIND=1`, `OPTIND="$1"`, `declare -i x=1`, `declare -i x; x="$y"`, `read -r x`, `printf '%s' "$x" 'a[$(a)]'`, `unset -$n x`, `OPTIND=1; echo 'a[$(a)]'`, `[ "$x" = 'a[$(a)]' ]`,
+		`read $x`, `read "$x" <file`, `read "$x" <<<"$y"`, `printf -v "$x" %s "$y"`, `read -p "$p" x <<<'a[$(a)]'`, `eval "$d"; x='a[$(a)]'`,
 	} {
 		if _, err := bash.Commands(line, bash.Limits{}); err != nil {
 			t.Errorf("%q: %v, want it read", line, err)

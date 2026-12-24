@@ -122,7 +122,9 @@ type reader struct {
 	reread int
 	depth  int
 	budget int
-	out    []Command
+	// ints are the names that are integers: Bash's own, and those of each script read so far.
+	ints map[string]bool
+	out  []Command
 	// outer are the entries that stood around the script being read.
 	outer []Prefix
 }
@@ -242,7 +244,11 @@ type reader struct {
 // right after it: put a blank or a line end after the $(. So is a quoted or escaped $ or backquote inside
 // the […] of a word that Bash evaluates again: of let, of a comparison or -v in [[ ]], of test -v, printf -v,
 // read, declare, typeset, local, export, getopts, unset and wait -p, and in a value under declare -i or -n, also
-// behind builtin and command; set it in a variable in a line before.
+// behind builtin and command; set it in a variable in a line before. So is one there in what gives a value to
+// OPTIND, HISTCMD, RANDOM, SRANDOM or a name that the line, or a script in it that is read, gives -i, -n or an
+// option that it does not show; in what read or printf -v gets with a name from an expansion; in a word of
+// declare, typeset, local, export, readonly, read, printf or wait after an option that the line does not show,
+// and of test and [ right after such a word; and where an expansion gives the [ or the ].
 // So is a quoted or escaped $ or backquote in a quoted (…) value of declare, typeset or local, and of
 // export or readonly with -a or -A: Bash may take it for the elements of an array. Set it in a variable in
 // a line before, or write the array without the quotes.
@@ -374,8 +380,12 @@ func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 	timed := map[syntax.Command][]word{}
 	// fed are the heredocs and here-strings that commands read.
 	fed := map[syntax.Command]*syntax.Redirect{}
+	r.integers(file)
 	syntax.Walk(file, func(n syntax.Node) bool {
 		if err != nil {
+			return false
+		}
+		if err = s.evaluatesIntegers(n, r.ints); err != nil {
 			return false
 		}
 		switch n := n.(type) {
