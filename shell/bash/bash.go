@@ -246,13 +246,23 @@ type reader struct {
 // right after it: put a blank or a line end after the $(. So is a quoted or escaped $ or backquote inside
 // the […] of a word that Bash evaluates again: of let, of a comparison or -v in [[ ]], of test -v, printf -v,
 // read, declare, typeset, local, export, getopts, unset and wait -p, and in a value under declare -i or -n, also
-// behind builtin and command; set it in a variable in a line before. So is one there in what gives a value, for read and printf -v in their own statement, to
-// BASHPID, HISTCMD, LINENO, OPTIND, RANDOM, SRANDOM or a name that the line, or a script in it that is read,
-// gives -i, -n or an option that it does not show, and to any name once -i or -n stands with a name that the
-// line does not show; in what read, printf -v or a declaration gets in its own statement with a name from an
-// expansion; in a word of
-// declare, typeset, local, export, readonly, read, printf or wait after an option that the line does not show,
-// and of test and [ right after such a word; and where an expansion gives the [ or the ].
+// behind builtin and command; set it in a variable in a line before.
+//
+// So is a quoted or escaped $ or backquote inside a […]:
+//
+//   - In a value given to BASHPID, HISTCMD, LINENO, OPTIND, RANDOM or SRANDOM.
+//   - In a value given to a name that has -i, -n or an option that is not written out. The line, or a
+//     script in it that is read, gives the name that option.
+//   - In a value given to any name, once -i or -n stands with a name that is not written out.
+//   - Where read, printf -v or a declaration takes its name from an expansion.
+//   - After an option that is not written out of declare, typeset, local, export, readonly, read,
+//     printf or wait.
+//   - In the word of test or [ after a word that is not written out.
+//   - Where an expansion gives the [ or the ].
+//
+// For read and printf -v, a value is what they get in their own statement. Set the text in a variable
+// in a line before.
+//
 // So is a quoted or escaped $ or backquote in a quoted (…) value of declare, typeset or local, and of
 // export or readonly with -a or -A: Bash may take it for the elements of an array. Set it in a variable in
 // a line before, or write the array without the quotes.
