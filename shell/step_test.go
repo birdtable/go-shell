@@ -33,6 +33,12 @@ func stepRows(t *testing.T, rules ...string) {
 		for i := range f {
 			f[i] = strings.TrimSpace(f[i])
 		}
+		if f[0] == "" || strings.HasPrefix(f[0], "#") {
+			continue
+		}
+		if !slices.Contains(strings.Fields("A1 A2 A3 A4 A5 R1 R2 R3 R4 R5 R6 R7"), f[0]) {
+			t.Fatalf("a row under no rule: %q", line)
+		}
 		if !slices.Contains(rules, f[0]) {
 			continue
 		}

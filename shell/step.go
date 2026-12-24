@@ -10,9 +10,10 @@ import (
 type Step int
 
 const (
-	// StepCD is the cd of the shell, without -P and set -P.
+	// StepCD is the cd of the shell where it follows no link first: no -P, no set -P in bash, no chaselinks
+	// in zsh.
 	StepCD Step = iota + 1
-	// StepCDPhysical is cd -P, and cd under set -P.
+	// StepCDPhysical is cd -P, cd under set -P in bash, and cd under chaselinks (set -w) in zsh.
 	StepCDPhysical
 	// StepGitC is git -C.
 	StepGitC
@@ -30,22 +31,27 @@ const (
 // ErrUnplaced, with the answer "", is also the answer for:
 //   - a dir that is not a full path, on every system;
 //   - an empty word;
-//   - the word - for a cd, which is the folder before this one; to git -C it is a folder's name;
-//   - StepCD with a ".." in word from a dir that holds a "..", which only the disk reads;
+//   - for a cd, the word -, which is the folder before this one, and a word that is + or - and then digits,
+//     which zsh may take as an entry of its directory stack; to git -C each is a folder's name;
+//   - StepCD with a ".." in a relative word from a dir that holds a "..", which only the disk reads;
 //   - what SystemPath does not place, and a System or a Step that is none of those named.
 //
 // The caller settles these first, because the text does not show them. A cd with no word goes to HOME.
 // ~, variables and globs are expanded. Where CDPATH is set, or not known to be unset, a relative word whose
-// first part is neither "." nor ".." may name a folder elsewhere: do not ask. After cd -P, or cd under
-// set -P, the folder the line stands in has its links followed, which the answer of StepCDPhysical need not
-// show. Take that folder from the disk, or do not ask a later StepCD with a ".." from that answer, or from one
-// worked out from it.
+// first part is neither "." nor ".." may name a folder elsewhere: do not ask.
 //
-// One case the text gets wrong. On Linux and macOS, where no folder is at the answer of StepCD, bash outside
-// POSIX mode and zsh take the word as written, behind the link. A guard that finds no folder there takes it
-// as not placed.
+// For StepCD, dir is the folder as the shell's own PWD has it: a shell started behind a link with no PWD set
+// for it has the link followed. After a StepCDPhysical step the folder the line stands in has its links
+// followed, which the answer need not show. Take that folder from the disk, or do not ask a later StepCD with
+// a ".." from that answer, or from one worked out from it.
+//
+// Two cases the text gets wrong for StepCD on Linux and macOS. Where no folder is at the answer, bash outside
+// POSIX mode and zsh take the word as written, behind the link. Where what stands before a ".." in word is no
+// folder, bash and zsh stay where they are, though a folder may be at the answer. So a guard looks for a
+// folder at the answer and at what stands before each "..", and where one is missing takes the step as not
+// placed.
 func StepPath(s System, step Step, dir, word string) (string, error) {
-	if step < StepCD || step > StepGitC || word == "" || word == "-" && step != StepGitC ||
+	if step < StepCD || step > StepGitC || word == "" || step != StepGitC && (word == "-" || stackEntry(word)) ||
 		dir == "" || Relative(s, dir) {
 		return "", ErrUnplaced
 	}
@@ -56,10 +62,15 @@ func StepPath(s System, step Step, dir, word string) (string, error) {
 	switch {
 	case err != nil || !dotDot(s, word) || s == SystemUnix && step != StepCD:
 		return placed, err
-	case step == StepCDPhysical || step == StepCD && dotDot(s, dir):
+	case step == StepCDPhysical || step == StepCD && Relative(s, word) && dotDot(s, dir):
 		return "", ErrUnplaced
 	}
 	return fromText(s, placed), nil
+}
+
+// stackEntry says whether word is + or - and then digits.
+func stackEntry(word string) bool {
+	return len(word) > 1 && (word[0] == '+' || word[0] == '-') && strings.Trim(word[1:], "0123456789") == ""
 }
 
 // dotDot says whether a part of p is "..".
