@@ -233,7 +233,7 @@ func operands(args []word, valued string) []word {
 }
 
 // optionValues are the values that the option name has among the options args start with: the next
-// word, or the rest of its own.
+// word, or the rest of its own. An option of valued before it takes the rest instead.
 func optionValues(args []word, name byte, valued string) []word {
 	var values []word
 	for i := 0; i < len(args); i++ {
@@ -241,19 +241,32 @@ func optionValues(args []word, name byte, valued string) []word {
 		if a == "--" || len(a) < 2 || a[0] != '-' {
 			break
 		}
-		switch at := strings.IndexByte(a, name); {
-		case at < 0:
-			if strings.IndexAny(a[1:], valued) == len(a)-2 {
+		switch at := valueAt(a, valued+string(name)); {
+		case at == 0:
+		case a[at-1] != name:
+			if at == len(a) {
 				i++
 			}
-		case at < len(a)-1:
-			values = append(values, args[i])
+		case at < len(a):
+			values = append(values, args[i].from(at))
 		case i+1 < len(args):
 			i++
 			values = append(values, args[i])
 		}
 	}
 	return values
+}
+
+// from is w without the bytes before at.
+func (w word) from(at int) word {
+	var expanded []span
+	for _, e := range w.expanded {
+		if e.end > at {
+			expanded = append(expanded, span{max(e.start-at, 0), e.end - at})
+		}
+	}
+	w.text, w.expanded = w.text[at:], expanded
+	return w
 }
 
 // evaluatedWords are the words under n that a let, or a comparison or -v of a [[ ]], evaluates again.

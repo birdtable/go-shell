@@ -39,6 +39,9 @@ func (r *reader) declared(args []word) {
 	if !given && !slices.ContainsFunc(args, hidden) {
 		return
 	}
+	if splitsOption(args) {
+		r.ints["*"] = true
+	}
 	// optional says whether a word before may be an option that the line does not show.
 	optional := false
 	for _, a := range args {
@@ -56,6 +59,22 @@ func (r *reader) declared(args []word) {
 			r.ints["*"] = true
 		}
 	}
+}
+
+// splitsOption says whether one of args, where an option can stand, may split into an option and a
+// name. No option stands past a name.
+func splitsOption(args []word) bool {
+	for _, a := range args {
+		switch {
+		case hidden(a) && !strings.Contains(a.text, "="):
+			if !a.one {
+				return true
+			}
+		case !isOption(a):
+			return false
+		}
+	}
+	return false
 }
 
 // commandWords are the words of n, a command or a declaration, behind builtin and command; none for any
@@ -92,10 +111,11 @@ func (s script) commandWords(n syntax.Node) ([]word, error) {
 	return words, err
 }
 
-// errBraced is the error of a program word with a brace list inside a brace list.
-var errBraced = fmt.Errorf("%w: a brace list inside a brace list gives the program word; write the program out", ErrUnparsed)
+// errBraced is the error of a program word with more than one brace list, or with a sequence.
+var errBraced = fmt.Errorf("%w: a program word with more than one brace list, or with a sequence; write the program out", ErrUnparsed)
 
-// braced is words with the brace list of the first, the program word, written out.
+// braced is words with the first, the program word, written out where it holds one flat brace list
+// with a comma.
 func braced(words []word) ([]word, error) {
 	if len(words) == 0 || words[0].literal || len(words[0].expanded) > 0 {
 		return words, nil
@@ -105,8 +125,14 @@ func braced(words []word) ([]word, error) {
 	if !opened || !closed {
 		return words, nil
 	}
-	if strings.Contains(list, "{") {
+	comma := strings.Contains(list, ",")
+	_, second, again := strings.Cut(after, "{")
+	again = again && strings.Contains(second, "}") && (strings.Contains(second, ",") || strings.Contains(second, ".."))
+	if strings.Contains(list, "{") || again || !comma && strings.Contains(list, "..") {
 		return nil, errBraced
+	}
+	if !comma {
+		return words, nil
 	}
 	var out []word
 	for item := range strings.SplitSeq(list, ",") {
@@ -154,11 +180,11 @@ func namesInteger(words []word, names map[string]bool) bool {
 
 // mayName says whether w, where a builtin takes a name, may name one of names. An option word is no name.
 func mayName(w word, names map[string]bool) bool {
-	if w.literal && isOption(w) && !strings.HasPrefix(w.text, "-v") {
+	if w.literal && isOption(w) {
 		return false
 	}
 	name, shown := nameOf(w)
-	return !shown || isInteger(names, strings.TrimPrefix(name, "-v"))
+	return !shown || isInteger(names, name)
 }
 
 // givesInteger is the words that n, of s, gives to one of names as its value.
