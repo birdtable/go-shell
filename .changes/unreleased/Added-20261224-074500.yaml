@@ -1,3 +1,3 @@
 kind: Added
-body: "shell: `StepPath` is the folder that `cd`, `cd -P` (or `cd` under `set -P` in bash, or under `chaselinks` in zsh) or `git -C` comes to from the folder a line stands in, as a path of the system, from text alone; `Step`, `StepCD`, `StepCDPhysical` and `StepGitC` name the step. What the text does not place is `ErrUnplaced`. Its doc says what the caller settles first."
+body: "shell: `StepPath` is the folder that `cd`, `cd -P` (or `cd` under `set -P` in bash, or under `chaselinks` or `chasedots` in zsh) or `git -C` comes to from the folder a line stands in, as a path of the system, from text alone; `Step`, `StepCD`, `StepCDPhysical` and `StepGitC` name the step. What the text does not place is `ErrUnplaced`. Its doc says what the caller settles first."
 time: 2026-12-24T07:45:00Z

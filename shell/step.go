@@ -11,9 +11,9 @@ type Step int
 
 const (
 	// StepCD is the cd of the shell where it follows no link first: no -P, no set -P in bash, no chaselinks
-	// in zsh.
+	// or chasedots in zsh.
 	StepCD Step = iota + 1
-	// StepCDPhysical is cd -P, cd under set -P in bash, and cd under chaselinks (set -w) in zsh.
+	// StepCDPhysical is cd -P, cd under set -P in bash, and cd under chaselinks (set -w) or chasedots in zsh.
 	StepCDPhysical
 	// StepGitC is git -C.
 	StepGitC
