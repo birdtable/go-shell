@@ -19,6 +19,7 @@ func TestCommandsRefusesAWordThatIsEvaluatedAgain(t *testing.T) {
 		`read "a[\$(a)]"`, `read $'a[\x24(a)]'`,
 		`unset 'a[$(a)]'`, `unset -v 'a[$(a)]'`, `unset -- 'a[$(a)]'`, "unset x 'a[`a`]'", `unset a\[\$\(a\)\]`,
 		`builtin unset 'a[$(a)]'`, `command unset 'a[$(a)]'`,
+		`unset -$n 'a[$(a)]'`, `unset "-$n" 'a[$(a)]'`, `unset -$(printf v) 'a[$(a)]'`, `unset -v$n 'a[$(a)]'`,
 	} {
 		if got, err := bash.Commands(line, bash.Limits{}); !errors.Is(err, bash.ErrUnparsed) {
 			t.Errorf("%q: %v, %v, want ErrUnparsed", line, got, err)
@@ -31,7 +32,7 @@ func TestCommandsReadsAWordThatIsNotEvaluatedAgain(t *testing.T) {
 	for _, line := range []string{
 		`read 'x'`, `declare 'a[1]'=1`, `printf -v 'a[1]' x`, `[[ "$n" -eq 1 ]]`, `read "a[$i]"`,
 		`declare -i x="a[$i]"`, `x='a[$(a)]'`, `declare x='a[$(a)]'`, `declare -i x; x='a[$(a)]'`,
-		`unset 'a[1]'`, `unset "a[$i]"`, `unset -f 'a[$(a)]'`, `unset -n 'a[$(a)]'`, `readonly 'a[$(a)]=1'`, `read -a 'a[$(a)]'`, `test 'a[$(a)]' -eq 1`,
+		`unset 'a[1]'`, `unset "a[$i]"`, `unset -f 'a[$(a)]'`, `unset -n 'a[$(a)]'`, `unset -$n x`, `readonly 'a[$(a)]=1'`, `read -a 'a[$(a)]'`, `test 'a[$(a)]' -eq 1`,
 		`read -p '[y/$n] ' x`, `printf -v x '[$y]'`, `[[ 'a[$(a)]' == x ]]`, `echo 'a[$(a)]'`, `getopts 'a[$]' name`,
 	} {
 		if _, err := bash.Commands(line, bash.Limits{}); err != nil {
