@@ -47,7 +47,7 @@ func unquote(s script, w *syntax.Word) (word, error) {
 		}
 		b.WriteString(text)
 	}
-	out := word{text: b.String(), literal: literal && !found.expands, expanded: expanded}
+	out := word{text: b.String(), literal: literal && !found.expands, expanded: expanded, evaluated: evaluatedAt(b.String(), expanded), dollar: dollarAt(b.String(), expanded)}
 	// Quote removal moves the bytes, so a word that holds any of what the shell around s expands is
 	// taken as expanded from end to end.
 	if s.holds(w) {
@@ -155,6 +155,14 @@ func (r *reader) declaration(s script, d *syntax.DeclClause) error {
 		}
 		words = append(words, w)
 	}
+	if err := evaluates(words); err != nil {
+		return err
+	}
+	if valuesEvaluated(words) {
+		if err := s.evaluatesElements(d); err != nil {
+			return err
+		}
+	}
 	return r.add(words, nil)
 }
 
@@ -179,5 +187,12 @@ func assignment(s script, a *syntax.Assign) (word, error) {
 			return word{}, err
 		}
 	}
-	return word{text: a.Name.Value + op + value.text, literal: value.literal && !s.holds(a)}, nil
+	out := word{text: a.Name.Value + op + value.text, literal: value.literal && !s.holds(a)}
+	if value.evaluated > 0 {
+		out.evaluated = len(a.Name.Value+op) + value.evaluated
+	}
+	if value.dollar > 0 {
+		out.dollar = len(a.Name.Value+op) + value.dollar
+	}
+	return out, nil
 }

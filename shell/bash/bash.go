@@ -73,6 +73,11 @@ type word struct {
 	literal bool
 	// expanded are the parts of text that stand for what a shell expands, in order.
 	expanded []span
+	// evaluated is evaluatedAt of the word as it is written.
+	evaluated int
+	// dollar is 1 more than where the first $ or backquote of text stands that the shell does not expand
+	// where the word is written; 0 where there is none.
+	dollar int
 }
 
 // span is the bytes of a text from start up to end.
@@ -228,9 +233,19 @@ type reader struct {
 // escaped text, or a $'…' with an escape: in $((…)), $[…], ((…)) or a for ((…)), in the offset or length of
 // a ${…}, or in a subscript of an element of a=(…), of an assignment or of a parameter. That takes in the
 // pattern of a #, ##, %, %%, / or // there, as in $(( ${price//\$/} * 100 )): write p=${price//\$/} in a
-// line before, then $(( p * 100 )). So is a # that stands right after a quoted part, a substitution or an
-// expansion and that the parser takes to start a comment. No shell's own rules but Bash's are promised
-// for a script that is read as Bash.
+// line before, then $(( p * 100 )). So is a # that stands right after a quoted part, a substitution, an
+// expansion or the = of an element of a=(…), and that the parser takes to start a comment. So is a $'…' with
+// one of those in a substitution that is in a ${…} in "…" or in the lines of a here-document. A substitution in "…" that holds a comment
+// has the two counts of one with a here-document, so that a parenthesis in a comment does not move its end:
+// take the comment out of the substitution, or balance its parentheses. So is a $( with a #
+// right after it: put a blank or a line end after the $(. So is a quoted or escaped $ or backquote inside
+// the […] of a word that Bash evaluates again: of let, of a comparison or -v in [[ ]], of test -v, printf -v,
+// read, declare, typeset, local, export, getopts and wait -p, and in a value under declare -i or -n, also
+// behind builtin and command; set it in a variable in a line before.
+// So is a quoted or escaped $ or backquote in a quoted (…) value of declare, typeset or local, and of
+// export or readonly with -a or -A: Bash may take it for the elements of an array. Set it in a variable in
+// a line before, or write the array without the quotes.
+// No shell's own rules but Bash's are promised for a script that is read as Bash.
 //
 // In the body of a here-document with an unquoted end word, a $(, backquote or ${ that holds a
 // backslash before a line end or, under <<-, a line that starts with a tab, is ErrUnparsed.
@@ -381,6 +396,8 @@ func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 			err = r.call(s, n, timed[n], fed[n], depth)
 		case *syntax.DeclClause:
 			err = r.declaration(s, n)
+		case *syntax.LetClause, *syntax.BinaryTest, *syntax.UnaryTest:
+			err = s.evaluatesWords(n)
 		}
 		return err == nil
 	})
