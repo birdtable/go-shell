@@ -75,6 +75,8 @@ type word struct {
 	expanded []span
 	// evaluated is evaluatedAt of the word as it is written.
 	evaluated int
+	// one says that the word stays one word, whatever stands in it.
+	one bool
 	// dollar is 1 more than where the first $ or backquote of text stands that the shell does not expand
 	// where the word is written; 0 where there is none.
 	dollar int
@@ -122,7 +124,9 @@ type reader struct {
 	reread int
 	depth  int
 	budget int
-	out    []Command
+	// ints are the names that are integers: Bash's own, and those of each script read so far.
+	ints map[string]bool
+	out  []Command
 	// outer are the entries that stood around the script being read.
 	outer []Prefix
 }
@@ -243,6 +247,26 @@ type reader struct {
 // the […] of a word that Bash evaluates again: of let, of a comparison or -v in [[ ]], of test -v, printf -v,
 // read, declare, typeset, local, export, getopts, unset and wait -p, and in a value under declare -i or -n, also
 // behind builtin and command; set it in a variable in a line before.
+//
+// So is a quoted or escaped $ or backquote inside a […]:
+//
+//   - In a value given to BASHPID, HISTCMD, LINENO, OPTIND, RANDOM or SRANDOM.
+//   - In a value given to a name that has -i, -n or an option that is not written out. The line, or a
+//     script in it that is read, gives the name that option.
+//   - In a value given to any name, once -i or -n stands with a name that is not written out, or an
+//     option and a name of one declaration both come from expansions, or may come from one expansion
+//     that can give several words.
+//   - Where read, printf -v or a declaration takes its name from an expansion.
+//   - After an option that is not written out of declare, typeset, local, export, readonly, read,
+//     printf or wait.
+//   - In the word of test or [ after a word that is not written out.
+//   - Where an expansion gives the [ or the ].
+//
+// For read and printf -v, a value is what they get in their own statement. Set the text in a variable
+// in a line before.
+//
+// So is a program word with more than one brace list, or with a sequence: write the program out.
+//
 // So is a quoted or escaped $ or backquote in a quoted (…) value of declare, typeset or local, and of
 // export or readonly with -a or -A: Bash may take it for the elements of an array. Set it in a variable in
 // a line before, or write the array without the quotes.
@@ -374,8 +398,12 @@ func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 	timed := map[syntax.Command][]word{}
 	// fed are the heredocs and here-strings that commands read.
 	fed := map[syntax.Command]*syntax.Redirect{}
+	err = r.integers(s, file)
 	syntax.Walk(file, func(n syntax.Node) bool {
 		if err != nil {
+			return false
+		}
+		if err = s.evaluatesIntegers(n, r.ints); err != nil {
 			return false
 		}
 		switch n := n.(type) {

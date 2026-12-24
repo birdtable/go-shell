@@ -17,11 +17,14 @@ var errEvaluated = fmt.Errorf("%w: a quoted or escaped $ or backquote inside the
 // none of expanded, the parts that the shell expands where they are written; 0 where there is none.
 func evaluatedAt(text string, expanded []span) int {
 	open, last := strings.IndexByte(text, '['), strings.LastIndexByte(text, ']')
-	if open < 0 {
-		return 0
-	}
-	for i := open + 1; i < last; i++ {
-		if (text[i] == '$' || text[i] == '`') && !slices.ContainsFunc(expanded, func(e span) bool { return e.start <= i && i < e.end }) {
+	for i := range len(text) {
+		if (text[i] != '$' && text[i] != '`') || slices.ContainsFunc(expanded, func(e span) bool { return e.start <= i && i < e.end }) {
+			continue
+		}
+		// An expansion before it may give the [, and one after it the ].
+		before := open >= 0 && open < i || slices.ContainsFunc(expanded, func(e span) bool { return e.end <= i })
+		after := last > i || slices.ContainsFunc(expanded, func(e span) bool { return e.start > i })
+		if before && after {
 			return i + 1
 		}
 	}
@@ -92,6 +95,12 @@ func (w word) inName() bool {
 
 func anywhere(w word) bool { return w.evaluated > 0 }
 
+// hidden says whether w may be an option that the line does not show: a word that starts with -, + or {
+// and is not literal, or one that starts with an expansion.
+func hidden(w word) bool {
+	return !w.literal && (w.text != "" && strings.IndexByte("-+{", w.text[0]) >= 0 || len(w.expanded) > 0 && w.expanded[0].start == 0)
+}
+
 // evaluates is the error of words, a command as its wrappers leave it, where a builtin evaluates one
 // of them again.
 func evaluates(words []word) error {
@@ -99,6 +108,18 @@ func evaluates(words []word) error {
 		return errCompound
 	}
 	args := words[1:]
+	// Past an option word that the line does not show, no option is read: any word may be evaluated.
+	switch words[0].text {
+	case "declare", "typeset", "local", "export", "readonly", "read", "printf", "wait":
+		if hidesOption(args, valuedOptions(words[0].text)) {
+			if slices.ContainsFunc(args, compound) {
+				return errCompound
+			}
+			if slices.ContainsFunc(args, anywhere) {
+				return errEvaluated
+			}
+		}
+	}
 	var found bool
 	switch words[0].text {
 	case "let", "unset":
@@ -115,7 +136,7 @@ func evaluates(words []word) error {
 		found = slices.ContainsFunc(optionValues(args, 'p', ""), anywhere)
 	case "test", "[":
 		for i := 1; i < len(args); i++ {
-			found = found || args[i-1].text == "-v" && anywhere(args[i])
+			found = found || (args[i-1].text == "-v" || hidden(args[i-1])) && anywhere(args[i])
 		}
 	}
 	if found {
@@ -123,6 +144,69 @@ func evaluates(words []word) error {
 	}
 	return nil
 }
+
+// valuedOptions are the options of the builtin name that take a value.
+func valuedOptions(name string) string {
+	switch name {
+	case "read":
+		return "adinNptu"
+	case "printf":
+		return "v"
+	case "wait":
+		return "p"
+	}
+	return ""
+}
+
+// hidesOption says whether one of args that stands where an option can may be one that the line does not
+// show. That ends at the first word that is shown to be neither an option nor the value of one, or at --.
+// The value of one of valued is no option, if it stays one word.
+func hidesOption(args []word, valued string) bool {
+	// takes says whether the next word is the value of one of valued.
+	takes := false
+	for i, w := range args {
+		// A value written on to its option is in the same word, unless all of it may be empty.
+		joined := holdsValue(w, valued)
+		if hidden(w) && (!w.one || !takes && !joined) {
+			return true
+		}
+		value := i > 0 && isOption(args[i-1])
+		if w.text == "--" || !isOption(w) && !value {
+			return false
+		}
+		takes = !takes && valueAt(w.text, valued) == len(w.text)
+	}
+	return false
+}
+
+// holdsValue says whether w is one of valued with a value written on to it that stays in it: one with
+// text which the shell does not expand, or one of -t, -n, -N or -u of read.
+func holdsValue(w word, valued string) bool {
+	if len(w.expanded) == 0 {
+		return false
+	}
+	at := valueAt(w.text[:w.expanded[0].start], valued)
+	rest := len(w.text) - at
+	for _, e := range w.expanded {
+		rest -= e.end - e.start
+	}
+	return at > 0 && (rest > 0 || strings.IndexByte("tnNu", w.text[at-1]) >= 0)
+}
+
+// valueAt is where in w, options written together, the value of the first of valued starts; 0 where w has
+// none of them.
+func valueAt(w, valued string) int {
+	if !strings.HasPrefix(w, "-") {
+		return 0
+	}
+	if at := strings.IndexAny(w[1:], valued); at >= 0 {
+		return at + 2
+	}
+	return 0
+}
+
+// isOption says whether w is written as an option.
+func isOption(w word) bool { return strings.HasPrefix(w.text, "-") || strings.HasPrefix(w.text, "+") }
 
 // valuesEvaluated says whether words, a declaration, has -i or -n, under which its values are evaluated
 // too.
@@ -149,7 +233,7 @@ func operands(args []word, valued string) []word {
 }
 
 // optionValues are the values that the option name has among the options args start with: the next
-// word, or the rest of its own.
+// word, or the rest of its own. An option of valued before it takes the rest instead.
 func optionValues(args []word, name byte, valued string) []word {
 	var values []word
 	for i := 0; i < len(args); i++ {
@@ -157,19 +241,32 @@ func optionValues(args []word, name byte, valued string) []word {
 		if a == "--" || len(a) < 2 || a[0] != '-' {
 			break
 		}
-		switch at := strings.IndexByte(a, name); {
-		case at < 0:
-			if strings.IndexAny(a[1:], valued) == len(a)-2 {
+		switch at := valueAt(a, valued+string(name)); {
+		case at == 0:
+		case a[at-1] != name:
+			if at == len(a) {
 				i++
 			}
-		case at < len(a)-1:
-			values = append(values, args[i])
+		case at < len(a):
+			values = append(values, args[i].from(at))
 		case i+1 < len(args):
 			i++
 			values = append(values, args[i])
 		}
 	}
 	return values
+}
+
+// from is w without the bytes before at.
+func (w word) from(at int) word {
+	var expanded []span
+	for _, e := range w.expanded {
+		if e.end > at {
+			expanded = append(expanded, span{max(e.start-at, 0), e.end - at})
+		}
+	}
+	w.text, w.expanded = w.text[at:], expanded
+	return w
 }
 
 // evaluatedWords are the words under n that a let, or a comparison or -v of a [[ ]], evaluates again.
@@ -191,20 +288,30 @@ func evaluatedWords(n syntax.Node) []*syntax.Word {
 	}
 	var words []*syntax.Word
 	for _, p := range parts {
-		syntax.Walk(p, func(n syntax.Node) bool {
-			w, ok := n.(*syntax.Word)
-			if ok {
-				words = append(words, w)
-			}
-			return !ok
-		})
+		words = append(words, wordsOf(p)...)
 	}
 	return words
 }
 
+// wordsOf are the words under n that are in no other word.
+func wordsOf(n syntax.Node) []*syntax.Word {
+	var words []*syntax.Word
+	syntax.Walk(n, func(n syntax.Node) bool {
+		w, ok := n.(*syntax.Word)
+		if ok {
+			words = append(words, w)
+		}
+		return !ok
+	})
+	return words
+}
+
 // evaluatesWords is the error of one of evaluatedWords(n) in s.
-func (s script) evaluatesWords(n syntax.Node) error {
-	for _, x := range evaluatedWords(n) {
+func (s script) evaluatesWords(n syntax.Node) error { return s.evaluatesAll(evaluatedWords(n)) }
+
+// evaluatesAll is the error of one of words, of s, that is evaluated again.
+func (s script) evaluatesAll(words []*syntax.Word) error {
+	for _, x := range words {
 		w, err := unquote(s, x)
 		if err != nil {
 			return err
