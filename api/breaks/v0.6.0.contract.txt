@@ -1,0 +1,2 @@
+A shell with an option that is not known is ErrUnparsed, a long one too.
+shell/bash	TestCommandsReadsTheScriptOfAShellAndOfEval	all	Commands reads the script of sh, bash, zsh, dash and ksh with -c, and the words of eval, in place of that command, and gives a shell as its own words when an option word, or a word an option takes, is not literal, or a long option is one it does not know.

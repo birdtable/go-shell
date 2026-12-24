@@ -15,6 +15,7 @@
 package bash
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -26,11 +27,12 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// ErrUnparsed is a line Commands could not read: a syntax error, a line longer than Limits.Bytes,
-// scripts nested past Limits.Depth, scripts that together are too long to read (the words env -S
-// makes it copy and the Prefixes a script's commands carry count too), an option of sudo, doas or env that it does not know, or a long option of
-// time, nice or timeout that it does not know. The error says which. A caller that guards a command
-// treats such a line as one that may run it.
+// ErrUnparsed is a line Commands could not read: a syntax error, a line longer than Limits.Bytes, scripts
+// nested past Limits.Depth, scripts that together are too long to read (the words env -S makes it copy and
+// the Prefixes a script's commands carry count too), an option of sudo, doas or env that it does not know,
+// an option of a shell, or a name of one, that is not on its list, or a long option of time, nice or timeout
+// that it does not know. The error says which. A caller that guards a command treats such a line as one that
+// may run it.
 var ErrUnparsed = errors.New("bash: line not parsed")
 
 const (
@@ -169,8 +171,20 @@ type reader struct {
 // body is read too, its commands not literal.
 //
 // An option word, or a word an option takes, that is not literal may expand to other options, -c
-// among them, and a long option it does not know may take the next word. Such a shell is given as its
-// own words and no -c script of it is read; its heredoc is read as behind such an operand.
+// among them. Such a shell is given as its own words and no -c script of it is read; its heredoc is read
+// as behind such an operand. The options of each shell are on a list, its letters and its long names, and
+// for a shell other than bash and rbash the names after o too: what is literal and not on it is ErrUnparsed.
+//
+// +c is read as -c for bash, rbash, dash and zsh, and is ErrUnparsed for the others. +s is read as -s for
+// bash and rbash. Another shell may run its first operand behind +s, so it is given as its own words too.
+// bash, rbash and sh take a long option of Bash behind one dash too, before the first short option: bash
+// -posix -c ls runs ls, and in bash -x -posix the -posix is letters. For sh, one that takes a word or behind
+// which Bash runs no script, as --rcfile and --help, is ErrUnparsed. A lone + ends the options of zsh, ksh,
+// ksh93 and mksh, and is a word with no letters for the others. O takes a word for bash, rbash and sh. It
+// is ErrUnparsed where zsh or a ksh has an o with letters after it, and where a letter that takes a word is
+// followed by a word that begins with - or +. sh is read as Bash or dash, not as zsh or ksh under that
+// name. bash and rbash with -i and --rcfile or --init-file run that file before the script, so they are
+// given as their own words too, and no command of the script is literal.
 //
 // The heredoc is the last redirect of the command's standard input, and a redirect on a group or a
 // loop around the command is not followed. When its delimiter is not quoted the shell expands the
@@ -496,7 +510,7 @@ func (r *reader) call(s script, c *syntax.CallExpr, timed []word, fed *syntax.Re
 		}
 		words = append(words, w)
 	}
-	words, own, err := r.unwrap(words)
+	words, own, err := r.readable(words)
 	if err != nil {
 		return err
 	}
@@ -543,19 +557,31 @@ func (r *reader) call(s script, c *syntax.CallExpr, timed []word, fed *syntax.Re
 	return r.run(words, inner, may || !named(words), depth)
 }
 
+// readable takes the wrappers off words, and is ErrUnparsed where what is left is a shell whose options
+// the line does not show how to read.
+func (r *reader) readable(words []word) ([]word, []Prefix, error) {
+	words, own, err := r.unwrap(words)
+	if err == nil {
+		err = unread(words)
+	}
+	return words, own, err
+}
+
 // notBash says whether what words hands a script to may be a shell other than Bash: any shell but
 // bash and rbash, and for eval and trap the one they are in, around.
 func notBash(words []word, around bool) bool {
-	if _, ok := shellArgs(words); !ok {
+	if _, _, ok := shellArgs(words); !ok {
 		return around
 	}
 	name := knownAs(words[0].text)
 	return name != "bash" && name != "rbash"
 }
 
-// run adds what the shell words reads from inner. When it only may read it, or a word that names what
-// reads it is not literal, the shell is added too and no command of inner is literal.
+// run adds what the shell words reads from inner. When it only may read it, when a word that names what
+// reads it is not literal, or when it may run an rcfile first, the shell is added too and no command of
+// inner is literal.
 func (r *reader) run(words []word, inner script, may bool, depth int) error {
+	may = may || runsRcfile(words)
 	if may {
 		// r.outer already ends with the shell's own entries.
 		if err := r.add(words, nil); err != nil {
@@ -570,6 +596,17 @@ func (r *reader) run(words []word, inner script, may bool, depth int) error {
 		r.out[i].Literal = false
 	}
 	return nil
+}
+
+// runsRcfile says whether words is bash or rbash that may run the file of --rcfile or --init-file before
+// its script: it has one of them, and -i.
+func runsRcfile(words []word) bool {
+	name, args, ok := shellArgs(words)
+	if !ok || (name != "bash" && name != "rbash") {
+		return false
+	}
+	o := options(name, args)
+	return o.rcfile && o.interactive
 }
 
 // named says whether the words that name what reads a script are literal: the first, and behind
@@ -596,8 +633,8 @@ func (r *reader) add(words []word, own []Prefix) error {
 // scriptOf is the script the command words hands to a shell to read: that of sh -c and its like
 // (busybox sh -c too), the words of eval joined by one space, or the action of trap.
 func scriptOf(words []word) (script, bool) {
-	if args, ok := shellArgs(words); ok {
-		return dashC(args)
+	if name, args, ok := shellArgs(words); ok {
+		return dashC(name, args)
 	}
 	switch path.Base(words[0].text) {
 	case "trap":
@@ -642,31 +679,47 @@ func joined(words []word) script {
 
 func busybox(name string) bool { return strings.HasPrefix(name, "busybox") }
 
-// shellArgs are the arguments of the shell words runs, if it runs one.
-func shellArgs(words []word) ([]word, bool) {
+// shellArgs are the name and the arguments of the shell words runs, if it runs one. busybox's applets go by
+// no name: each reads its options as letters.
+func shellArgs(words []word) (string, []word, bool) {
 	switch name := knownAs(words[0].text); name {
 	case "sh", "bash", "zsh", "dash", "ksh", "ksh93", "rbash", "ash", "mksh":
-		return words[1:], true
+		return name, words[1:], true
 	default:
 		if busybox(name) && len(words) > 1 {
 			switch knownAs(words[1].text) {
 			case "sh", "ash", "bash":
-				return words[2:], true
+				return "", words[2:], true
 			}
 		}
 	}
-	return nil, false
+	return "", nil, false
+}
+
+// unread is ErrUnparsed for the words of a shell where the line does not show how it reads an option.
+func unread(words []word) error {
+	name, args, ok := shellArgs(words)
+	if !ok {
+		return nil
+	}
+	switch o := options(name, args); {
+	case o.attached:
+		return fmt.Errorf("%w: %s may take the rest of a word of options as a name, or the next word", ErrUnparsed, name)
+	case o.unknown:
+		return fmt.Errorf("%w: %s has a word of options that is not on its list", ErrUnparsed, cmp.Or(name, "busybox's shell"))
+	}
+	return nil
 }
 
 // readsInput says whether words is a shell that reads its standard input as its script, or only may:
 // one with no -c reads it that has -s, no operand or one that names standard input, and may read it
 // when its options or its first operand are not literal.
 func readsInput(words []word) (reads, may bool) {
-	args, ok := shellArgs(words)
+	name, args, ok := shellArgs(words)
 	if !ok {
 		return false, false
 	}
-	o := options(args)
+	o := options(name, args)
 	i := o.operand
 	switch {
 	// After -- or - an operand is no option, so with -s it changes nothing.
@@ -674,20 +727,21 @@ func readsInput(words []word) (reads, may bool) {
 		return false, true
 	case o.command:
 		return false, false
-	case o.stdin || i >= len(args):
+	case i >= len(args) || (o.stdin && (!o.plusStdin || name == "bash" || name == "rbash")):
 		return true, false
 	}
 	switch args[i].text {
 	case "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0", "/proc/thread-self/fd/0":
 		return true, false
 	}
-	return false, false
+	// Only +s under another shell is left with stdin set.
+	return false, o.stdin
 }
 
 // dashC is the script among a shell's arguments: the first word after its option words, when one of
 // those is a cluster of short options that holds c and all of them are literal.
-func dashC(args []word) (script, bool) {
-	o := options(args)
+func dashC(name string, args []word) (script, bool) {
+	o := options(name, args)
 	if !o.sure || !o.command || o.operand >= len(args) {
 		return script{}, false
 	}
@@ -699,28 +753,116 @@ type shellOptions struct {
 	// command and stdin are true when a cluster of short options holds c or s, and ended when -- or -
 	// closed the options.
 	command, stdin, ended bool
-	// sure is false when an option word, or a word an option takes, is not literal, and for a long
-	// option that is not known.
+	// plusStdin is true when a word that begins with + holds s.
+	plusStdin bool
+	// attached is true when the shell may take the rest of a word of short options as the name of an o.
+	attached bool
+	// rcfile is true when --rcfile or --init-file stands, with one dash or two, and interactive when a word of
+	// letters behind - holds i.
+	rcfile, interactive bool
+	// unknown is true when an option word holds a letter or a long name, or an o takes a name, that is not on
+	// the shell's list.
+	unknown bool
+	// sure is false when an option word, or a word an option takes, is not literal.
 	sure bool
 	// operand is the index of the first operand, len(args) or more when there is none.
 	operand int
 }
 
-// options reads a shell's option words.
-func options(args []word) shellOptions {
+// bashLongOptions says whether long, a name without its dashes, is one of Bash's long options, and how many
+// words it takes. Bash reads one behind one dash as behind two, as long as no short option stands before it.
+func bashLongOptions(long string) (words int, known bool) {
+	switch long {
+	case "init-file", "rcfile":
+		return 1, true
+	case "debug", "debugger", "dump-po-strings", "dump-strings", "help", "login", "noediting", "noprofile",
+		"norc", "posix", "pretty-print", "protected", "restricted", "rpm-requires", "verbose", "version", "wordexp":
+		return 0, true
+	}
+	return 0, false
+}
+
+// oneDashLong says whether the shell name reads a as a long option of one dash, where no short option stands
+// before it, and how many words it takes.
+func oneDashLong(name, a string) (int, bool) {
+	n, ok := bashLongOptions(a[1:])
+	if !ok || a[0] != '-' || (name != "bash" && name != "rbash" && name != "sh") {
+		return 0, false
+	}
+	return n, true
+}
+
+// shellLetters are the letters the shell name takes as options, and those of them that take a word. An option
+// with any other letter is ErrUnparsed. sh may be Bash or dash, and has the letters of both. The name of
+// busybox's applets is empty, and they are ash.
+func shellLetters(name string) (flags, takeWord string) {
+	switch name {
+	case "bash", "rbash":
+		return "abcefhiklmnprstuvxBCDEHIPT", "oO"
+	case "sh":
+		return "abcefhiklmnpqrstuvxBCDEHIPTV", "oO"
+	case "dash":
+		return "abcefilmnqsuvxCEIV", "o"
+	case "zsh":
+		return "0123456789acdefghiklmnprstuvwxyBCDEFGHIJKLMNOPQRSTUVWXYZ", "o"
+	case "ksh", "ksh93":
+		return "abcefhiklmnprstuvxBCDEGH", "o"
+	case "mksh":
+		return "abcefhiklmnprsuvxCUX", "o"
+	}
+	return "abcefilmnsuvxCEI", "o"
+}
+
+// attachedOption says whether the shell name may take what follows an o in a word of short options as that
+// option's name, and a is such a word. Bash takes the next word.
+func attachedOption(name, a string) bool {
+	switch name {
+	case "zsh", "ksh", "ksh93", "mksh":
+		o := strings.IndexByte(a, 'o')
+		return !strings.HasPrefix(a, "--") && o > 0 && o < len(a)-1
+	}
+	return false
+}
+
+// optionAsName says whether a letter of the word a that takes a word would take, of the words after it, one
+// that begins as an option does. The shell name may read the rest of a as that word instead.
+func optionAsName(name, a string, after []word) bool {
+	if strings.HasPrefix(a, "--") {
+		return false
+	}
+	_, takeWord := shellLetters(name)
+	n := 0
+	for _, c := range a[1:] {
+		if !strings.ContainsRune(takeWord, c) {
+			continue
+		}
+		if n < len(after) && after[n].literal && (strings.HasPrefix(after[n].text, "-") || strings.HasPrefix(after[n].text, "+")) {
+			return true
+		}
+		n++
+	}
+	return false
+}
+
+// options reads the option words of the shell name.
+func options(name string, args []word) shellOptions {
 	o := shellOptions{sure: true}
 	i := 0
+	// leading is true until the first short option: Bash reads long ones of one dash only there.
+	leading := true
 	for i < len(args) {
 		a := args[i].text
-		if a == "--" || a == "-" {
+		if endsOptions(name, a) {
 			o.ended = true
 			i++
 			break
 		}
-		if len(a) < 2 || (a[0] != '-' && a[0] != '+') {
+		if !optionWord(a) {
 			break
 		}
-		next := i + 1 + o.option(a)
+		n, long := o.word(name, args[i], args[i+1:], leading)
+		leading = leading && (long || strings.HasPrefix(a, "--"))
+		next := i + 1 + n
 		for ; i < next && i < len(args); i++ {
 			o.sure = o.sure && args[i].literal
 		}
@@ -730,23 +872,137 @@ func options(args []word) shellOptions {
 	return o
 }
 
-// option reads the option word a into o, and says how many of the words after it a takes.
-func (o *shellOptions) option(a string) int {
-	if strings.HasPrefix(a, "--") {
-		switch a {
-		// bash's two that take a word, and zsh's.
-		case "--rcfile", "--init-file", "--emulate":
-			return 1
-		case "--debug", "--debugger", "--dump-po-strings", "--dump-strings", "--help", "--login",
-			"--noediting", "--noprofile", "--norc", "--posix", "--pretty-print", "--restricted",
-			"--verbose", "--version":
-		default:
-			o.sure = false
-		}
-		return 0
+// word reads the option word w of the shell name, with the words after it, into o, and says how many of
+// those it takes, and whether it was read as a long option of one dash, which only a leading one is.
+func (o *shellOptions) word(name string, w word, after []word, leading bool) (int, bool) {
+	a := w.text
+	n, long := 0, false
+	if leading {
+		n, long = oneDashLong(name, a)
 	}
-	o.command = o.command || (a[0] == '-' && strings.Contains(a, "c"))
-	o.stdin = o.stdin || (a[0] == '-' && strings.Contains(a, "s"))
-	// Each o and O takes a word of its own: the option's name.
-	return strings.Count(a, "o") + strings.Count(a, "O")
+	if !long {
+		var known bool
+		n, known = o.option(name, a)
+		// A word that is not literal is not refused for how it is spelled.
+		if w.literal {
+			o.attached = o.attached || attachedOption(name, a) || optionAsName(name, a, after)
+			o.unknown = o.unknown || !known || unknownName(name, a, after)
+		}
+	}
+	// Behind two dashes, longOption says it.
+	o.unknown = o.unknown || (long && name == "sh" && w.literal && readApart(a[1:]))
+	if long || strings.HasPrefix(a, "--") {
+		l := strings.TrimLeft(a, "-")
+		o.rcfile = o.rcfile || l == "rcfile" || l == "init-file"
+	}
+	return n, long
+}
+
+// optionWord says whether a is read as an option word, where it does not end the options. A lone - does.
+func optionWord(a string) bool {
+	return a == "+" || (len(a) >= 2 && (a[0] == '-' || a[0] == '+'))
+}
+
+// endsOptions says whether a ends the options of the shell name. A lone + ends those of zsh and the kshs, and
+// is a word with no letters for the others.
+func endsOptions(name, a string) bool {
+	switch name {
+	case "zsh", "ksh", "ksh93", "mksh":
+		if a == "+" {
+			return true
+		}
+	}
+	return a == "--" || a == "-"
+}
+
+// unknownName says whether a word an o of a takes, of the words after it, is literal and no name on the
+// shell name's list. Bash and rbash refuse such a name themselves.
+func unknownName(name, a string, after []word) bool {
+	if name == "bash" || name == "rbash" || strings.HasPrefix(a, "--") {
+		return false
+	}
+	_, takeWord := shellLetters(name)
+	n := 0
+	for _, c := range a[1:] {
+		if !strings.ContainsRune(takeWord, c) {
+			continue
+		}
+		if c == 'o' && n < len(after) && after[n].literal && !optionName(name, after[n].text) {
+			return true
+		}
+		n++
+	}
+	return false
+}
+
+// optionName says whether option is on the list of names the shell name takes after o: those of Bash's
+// set -o, and for zsh some of its own.
+func optionName(name, option string) bool {
+	switch option {
+	case "allexport", "braceexpand", "emacs", "errexit", "errtrace", "functrace", "hashall", "histexpand",
+		"history", "ignoreeof", "interactive-comments", "keyword", "monitor", "noclobber", "noexec", "noglob",
+		"nolog", "notify", "nounset", "onecmd", "physical", "pipefail", "posix", "privileged", "verbose", "vi",
+		"xtrace":
+		return true
+	case "extendedglob", "nullglob", "shwordsplit", "nomatch", "nonomatch":
+		return name == "zsh"
+	}
+	return false
+}
+
+// longOption says whether long, the name behind the two dashes of an option of the shell name, is on the
+// shell's list, and how many words it takes. One that takes a word is known only for a shell that has it:
+// BusyBox's ash skips a long option it does not have, and reads the next word as its own.
+func longOption(name, long string) (words int, known bool) {
+	// zsh's, which takes a word.
+	if long == "emulate" {
+		if name == "zsh" {
+			return 1, true
+		}
+		return 0, false
+	}
+	words, known = bashLongOptions(long)
+	if (words > 0 && name != "bash" && name != "rbash") || (name == "sh" && readApart(long)) {
+		return 0, false
+	}
+	return words, known
+}
+
+// readApart says whether sh reads Bash's long option long in two ways: Bash takes a word with it or runs no
+// script behind it, and BusyBox's ash skips it.
+func readApart(long string) bool {
+	switch long {
+	case "dump-po-strings", "dump-strings", "help", "init-file", "pretty-print", "rcfile", "rpm-requires",
+		"version", "wordexp":
+		return true
+	}
+	return false
+}
+
+// option reads the option word a of the shell name into o, and says how many of the words after it a takes,
+// and whether the shell's list holds all of a.
+func (o *shellOptions) option(name, a string) (int, bool) {
+	if long, ok := strings.CutPrefix(a, "--"); ok {
+		return longOption(name, long)
+	}
+	o.plusStdin = o.plusStdin || (a[0] == '+' && strings.Contains(a, "s"))
+	o.command = o.command || strings.Contains(a, "c")
+	o.interactive = o.interactive || (a[0] == '-' && strings.Contains(a, "i"))
+	o.stdin = o.stdin || strings.Contains(a, "s")
+	flags, takeWord := shellLetters(name)
+	// ksh runs the file behind +c: only these are known to read it as -c.
+	if a[0] == '+' && !slices.Contains([]string{"bash", "rbash", "dash", "zsh"}, name) {
+		flags = strings.ReplaceAll(flags, "c", "")
+	}
+	n, known := 0, true
+	for _, c := range a[1:] {
+		switch {
+		// Each letter that takes a word takes one of its own.
+		case strings.ContainsRune(takeWord, c):
+			n++
+		case !strings.ContainsRune(flags, c):
+			known = false
+		}
+	}
+	return n, known
 }
