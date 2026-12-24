@@ -43,9 +43,10 @@ func (r *reader) declared(args []word) {
 		r.ints["*"] = true
 	}
 	// optional says whether a word before may be an option that the line does not show.
-	optional := false
+	optional, ended := false, false
 	for _, a := range args {
 		if a.literal && isOption(a) {
+			ended = ended || a.text == "--"
 			continue
 		}
 		name, shown := nameOf(a)
@@ -53,7 +54,7 @@ func (r *reader) declared(args []word) {
 		if optional && !shown {
 			r.ints["*"] = true
 		}
-		optional = optional || hidden(a) && !strings.Contains(a.text, "=")
+		optional = optional || !ended && hidden(a) && !a.assigns()
 		// A brace list may hold the option and the name in one word.
 		if given && !shown && !strings.HasPrefix(a.text, "-") || !a.literal && strings.HasPrefix(a.text, "{") {
 			r.ints["*"] = true
@@ -61,16 +62,28 @@ func (r *reader) declared(args []word) {
 	}
 }
 
+// assigns says whether w stays one word and has a = outside what a shell expands.
+func (w word) assigns() bool {
+	at := 0
+	for _, e := range w.expanded {
+		if strings.Contains(w.text[at:e.start], "=") {
+			return w.one
+		}
+		at = e.end
+	}
+	return w.one && strings.Contains(w.text[at:], "=")
+}
+
 // splitsOption says whether one of args, where an option can stand, may split into an option and a
-// name. No option stands past a name.
+// name. No option stands past a name or --.
 func splitsOption(args []word) bool {
 	for _, a := range args {
 		switch {
-		case hidden(a) && !strings.Contains(a.text, "="):
+		case hidden(a):
 			if !a.one {
 				return true
 			}
-		case !isOption(a):
+		case a.text == "--" || !isOption(a):
 			return false
 		}
 	}
@@ -126,9 +139,7 @@ func braced(words []word) ([]word, error) {
 		return words, nil
 	}
 	comma := strings.Contains(list, ",")
-	_, second, again := strings.Cut(after, "{")
-	again = again && strings.Contains(second, "}") && (strings.Contains(second, ",") || strings.Contains(second, ".."))
-	if strings.Contains(list, "{") || again || !comma && strings.Contains(list, "..") {
+	if strings.Contains(list, "{") || hasList(after) || !comma && strings.Contains(list, "..") {
 		return nil, errBraced
 	}
 	if !comma {
@@ -141,6 +152,12 @@ func braced(words []word) ([]word, error) {
 		}
 	}
 	return append(out, words[1:]...), nil
+}
+
+// hasList says whether text holds a brace list or a sequence.
+func hasList(text string) bool {
+	_, rest, opened := strings.Cut(text, "{")
+	return opened && strings.Contains(rest, "}") && (strings.Contains(rest, ",") || strings.Contains(rest, ".."))
 }
 
 // nameOf is the name at the start of w, and whether the line shows it.
@@ -162,8 +179,13 @@ func namesInteger(words []word, names map[string]bool) bool {
 	if len(words) == 0 {
 		return false
 	}
+	name, args := words[0].text, words[1:]
+	// An option that the line does not show may give the name.
+	if (name == "read" || name == "printf") && hidesOption(args, valuedOptions(name)) {
+		return true
+	}
 	var given []word
-	switch args := words[1:]; words[0].text {
+	switch name {
 	case "read":
 		given = append(operands(args, "adinNptu"), optionValues(args, 'a', "dinNptu")...)
 		// With no name, read gives its line to REPLY.

@@ -254,8 +254,8 @@ type reader struct {
 //   - In a value given to a name that has -i, -n or an option that is not written out. The line, or a
 //     script in it that is read, gives the name that option.
 //   - In a value given to any name, once -i or -n stands with a name that is not written out, or an
-//     option and a name of one declaration both come from expansions, or may come from one unquoted
-//     expansion.
+//     option and a name of one declaration both come from expansions, or may come from one expansion
+//     that can give several words.
 //   - Where read, printf -v or a declaration takes its name from an expansion.
 //   - After an option that is not written out of declare, typeset, local, export, readonly, read,
 //     printf or wait.
