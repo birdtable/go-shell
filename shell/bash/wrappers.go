@@ -98,6 +98,9 @@ func (r *reader) unwrap(words []word) ([]word, []Prefix, error) {
 		name := knownAs(words[0].text)
 		w, ok := wrapperNamed(name)
 		if !ok {
+			if err := letPairs(words); err != nil {
+				return words, taken, err
+			}
 			return words, taken, evaluates(words)
 		}
 		off, rest, err := r.after(name, w, words)
@@ -117,6 +120,7 @@ func (r *reader) unwrap(words []word) ([]word, []Prefix, error) {
 		}
 		for _, w := range given {
 			r.assigned(w, true, name == "env")
+			r.later.found = r.later.found.or(held(w))
 		}
 		taken = append(taken, entries...)
 		words = rest

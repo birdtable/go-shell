@@ -174,6 +174,7 @@ func (r *reader) declaration(s script, d *syntax.DeclClause) error {
 	if err := evaluates(words); err != nil {
 		return err
 	}
+	r.later.takesNames(words)
 	if valuesEvaluated(words) {
 		if err := s.evaluatesElements(d); err != nil {
 			return err
@@ -185,7 +186,25 @@ func (r *reader) declaration(s script, d *syntax.DeclClause) error {
 // assignment is one argument of a declaration: an option or a name, or a name with its value.
 func assignment(s script, a *syntax.Assign) (word, error) {
 	switch {
-	case a.Array != nil || a.Index != nil:
+	case a.Index != nil:
+		var out word
+		if a.Array == nil && a.Value != nil {
+			value, err := unquote(s, a.Value)
+			if err != nil {
+				return word{}, err
+			}
+			out = behind(s.text[a.Pos().Offset():a.Value.Pos().Offset()], value)
+		} else {
+			out.text = source(s, a)
+		}
+		at := int(a.Index.Pos().Offset() - a.Pos().Offset())
+		var subscript []span
+		for _, e := range s.expansions(a.Index) {
+			subscript = append(subscript, span{at + e.start, at + e.end})
+		}
+		out.expanded = append(subscript, out.expanded...)
+		return out, nil
+	case a.Array != nil:
 		return word{text: source(s, a)}, nil
 	case a.Name == nil:
 		return unquote(s, a.Value)
@@ -203,12 +222,22 @@ func assignment(s script, a *syntax.Assign) (word, error) {
 			return word{}, err
 		}
 	}
-	out := word{text: a.Name.Value + op + value.text, literal: value.literal && !s.holds(a)}
+	out := behind(a.Name.Value+op, value)
+	out.literal = value.literal && !s.holds(a)
+	return out, nil
+}
+
+// behind is value with head, a name and its = as the line has them, in front of it.
+func behind(head string, value word) word {
+	out := word{text: head + value.text}
+	for _, e := range value.expanded {
+		out.expanded = append(out.expanded, span{len(head) + e.start, len(head) + e.end})
+	}
 	if value.evaluated > 0 {
-		out.evaluated = len(a.Name.Value+op) + value.evaluated
+		out.evaluated = len(head) + value.evaluated
 	}
 	if value.dollar > 0 {
-		out.dollar = len(a.Name.Value+op) + value.dollar
+		out.dollar = len(head) + value.dollar
 	}
-	return out, nil
+	return out
 }

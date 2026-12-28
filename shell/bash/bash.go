@@ -284,6 +284,36 @@ type reader struct {
 // read, declare, typeset, local, export, getopts, unset and wait -p, and in a value under declare -i or -n, also
 // behind builtin and command; set it in a variable in a line before.
 //
+// So is a <( or >( in arithmetic, or in a word that Bash takes as arithmetic, judged with the quoting
+// taken off: in a […], and outside one where something of it is quoted. In a […] it is ErrUnparsed too
+// where a < or > stands right before an expansion, and where an expansion stands right before a (.
+// Write a blank, as in a[i < (b+1)].
+//
+// So is a line that evaluates a name or an expansion and has a text with a quoted or escaped $, backquote, <(
+// or >( in a […]. It evaluates one in arithmetic that holds a name or an expansion, in ${!x} and ${!x[0]} (but
+// not ${!x[@]} alone, which lists keys), and in a name, a value or a word that is taken as arithmetic and
+// holds one. The texts are: a value given to a name, behind a wrapper too; the words of set, of a call to a
+// function that the line defines, and of echo and printf; and a here-string or here-document. Where an
+// expansion stands in a […] of what is evaluated, as in ((a[$i]++)), a text counts with no […] around its $:
+// write ((a[i]++)). A here-string or here-document is such a text whatever command it feeds, one that writes a
+// file too: write that file in a line of its own.
+//
+// So is a ${…@P}, whatever the line holds: Bash 4.4 and later expand the value as a prompt, which runs a
+// $(…) in it.
+//
+// So is a backquote, <(, >(, $(, ${ or $[ in an extended pattern outside ${…}, as in [[ x == @($(a)) ]].
+//
+// So is a line that gives declare, typeset or local, or export or readonly with -a or -A, a (…) value
+// from an expansion, and has a text that starts with ( and holds a quoted or escaped $, backquote, <( or
+// >(. And where a getopts may take its arguments from around it, OPTARG is expanded into a value and the
+// line evaluates a name or an expansion, a quoted or escaped $ in a […] counts in any word of a command
+// and any value.
+//
+// Commands does not follow a text that is not on the line, as one of a file, of the environment or of the
+// output of a command other than echo and printf, or a value put together from pieces. PS0, PS1, PS4,
+// PROMPT_COMMAND, BASH_ENV and ENV, which Bash may expand by itself, are in the assignments that Read
+// gives, for a caller to hold.
+//
 // So is a quoted or escaped $ or backquote inside a […]:
 //
 //   - In a value given to BASHPID, HISTCMD, LINENO, OPTIND, RANDOM, SECONDS or SRANDOM.
@@ -476,7 +506,7 @@ func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 				}
 				timed[n.Stmt.Cmd] = w
 			}
-		case *syntax.DblQuoted, *syntax.SglQuoted:
+		case *syntax.DblQuoted, *syntax.SglQuoted, *syntax.ParamExp, *syntax.ExtGlob:
 			err = s.refuses(n)
 		case *syntax.CallExpr:
 			err = r.call(s, n, timed[n], fed[n], depth)
@@ -516,10 +546,29 @@ func (r *reader) readLater(w reading) error {
 	return nil
 }
 
-// refuses is the error of a part of s whose text the line does not give: a $"…" anywhere, and a $'…'
-// where its shell may not be Bash.
+var errPrompt = fmt.Errorf("%w: ${…@P} expands a value as a prompt, which runs what it holds; set or print the value without @P", ErrUnparsed)
+
+var errPattern = fmt.Errorf("%w: an extended pattern that holds a substitution or a ${…}, as @($(…)), is not read; set its value in a variable in a line before", ErrUnparsed)
+
+// substitutes matches what may start a substitution in the text of a pattern.
+var substitutes = regexp.MustCompile("`|[<>]\\(|\\$[({\\[]")
+
+// refuses is the error of a part of s that runs or gives what the line does not: a $"…" and a ${…@P}
+// anywhere, an extended pattern outside ${…} that holds a substitution or a ${…}, and a $'…' where its
+// shell may not be Bash.
 func (s script) refuses(n syntax.Node) error {
 	switch q := n.(type) {
+	case *syntax.ParamExp:
+		// The operator starts the word, whatever stands behind it.
+		if q.Exp != nil && q.Exp.Op == syntax.OtherParamOps && q.Exp.Word != nil && len(q.Exp.Word.Parts) > 0 {
+			if op, ok := q.Exp.Word.Parts[0].(*syntax.Lit); ok && strings.HasPrefix(op.Value, "P") {
+				return errPrompt
+			}
+		}
+	case *syntax.ExtGlob:
+		if substitutes.MatchString(strings.ReplaceAll(q.Pattern.Value, "\\\n", "")) {
+			return errPattern
+		}
 	case *syntax.DblQuoted:
 		if q.Dollar {
 			return fmt.Errorf("%w: the line does not show what $\"…\" is translated to", ErrUnparsed)

@@ -54,7 +54,7 @@ func TestCommandsRefusesInputThatAReadTakesFromAroundIt(t *testing.T) {
 	}
 	for _, line := range []string{
 		`{ read x; } <<<'a[$(a)]'`, `f() { read x; }; f <<<'a[$(a)]'`, "while read -r line; do :; done" + doc,
-		`echo 'a[$(a)]' | { read OPTIND; }`, `{ read OPTIND; } < <(echo 'a[$(a)]')`, `{ read OPTIND; } <file`,
+		`{ read OPTIND; } <file`,
 		`{ read OPTIND; } <<<"$y"`,
 	} {
 		read(t, line, bash.Limits{})
@@ -105,7 +105,7 @@ func TestCommandsRefusesAValueThatStandsBeforeItsNameIsAnInteger(t *testing.T) {
 		refused(t, line)
 	}
 	for _, line := range []string{
-		`f() { x='a[$(a)]'; }; eval 'declare -r x'; f`, `x='a[$(a)]'; eval 'declare "$y"'`,
+		`f() { x='a[$(a)]'; }; eval 'declare -r x'; f`,
 		`x='a[$(a)]'; eval 'declare x'`, `declare -i n; eval 'echo'; x='a[$(a)]'`, `x='a[$(a)]'; bash -c 'declare -i x'`,
 	} {
 		read(t, line, bash.Limits{})
