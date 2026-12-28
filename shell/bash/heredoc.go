@@ -56,7 +56,7 @@ func (s script) hereDocs(file *syntax.File) ([]parsedDoc, []substitution, error)
 		}
 		passes := passesPatterns(around)
 		for _, x := range arithmetic(n) {
-			if quotesExpansion(x, passes, subscript(n, x), read) {
+			if quotesExpansion(x, passes, subscript(n, x), read) || s.pairs(n, x) {
 				err = errArithmetic
 			}
 		}
@@ -182,7 +182,7 @@ var errOpeningHash = fmt.Errorf("%w: a $( with a # right after it; put a blank o
 
 var errGluedHash = fmt.Errorf("%w: a # right after a quoted part, a substitution or the = of an array element is read as a comment; write a blank before the #, or quote it", ErrUnparsed)
 
-var errArithmetic = fmt.Errorf("%w: arithmetic or a subscript has a quoted or escaped $ or backquote; set it in a variable in a line before, a key too: then m[\"$k\"]", ErrUnparsed)
+var errArithmetic = fmt.Errorf("%w: arithmetic or a subscript has a quoted or escaped $ or backquote, or a <( or >( that is quoted or in a […]; set it in a variable in a line before, a key too: then m[\"$k\"], and write a comparison with blanks, as in i < (n+1)", ErrUnparsed)
 
 var errQuotedSlash = fmt.Errorf("%w: a ${…/…} has a quoted or escaped $ or backquote after a / in quotes in its pattern; set that text in a variable in a line before", ErrUnparsed)
 

@@ -11,14 +11,14 @@ import (
 // Some builtins take a word, after its quotes are removed, as a name or as arithmetic, and expand a
 // […] in it once more: a $ or a backquote that was quoted or escaped there runs after all.
 
-var errEvaluated = fmt.Errorf("%w: a quoted or escaped $ or backquote inside the […] of a word that Bash evaluates again; set it in a variable in a line before, a key too: then m[\"$k\"]", ErrUnparsed)
+var errEvaluated = fmt.Errorf("%w: a quoted or escaped $ or backquote, or a <( or >(, inside the […] of a word that Bash evaluates again; set it in a variable in a line before, a key too: then m[\"$k\"], and write a comparison with blanks, as in i < (n+1)", ErrUnparsed)
 
 // evaluatedAt is 1 more than where the first $ or backquote of text stands that is inside a […] and in
 // none of expanded, the parts that the shell expands where they are written; 0 where there is none.
 func evaluatedAt(text string, expanded []span) int {
 	open, last := strings.IndexByte(text, '['), strings.LastIndexByte(text, ']')
 	for i := range len(text) {
-		if (text[i] != '$' && text[i] != '`') || slices.ContainsFunc(expanded, func(e span) bool { return e.start <= i && i < e.end }) {
+		if !runsAt(text, expanded, i) {
 			continue
 		}
 		// An expansion before it may give the [, and one after it the ].
@@ -31,13 +31,31 @@ func evaluatedAt(text string, expanded []span) int {
 	return 0
 }
 
-var errCompound = fmt.Errorf("%w: a quoted or escaped $ or backquote in a quoted (…) value that Bash evaluates again; set it in a variable in a line before, or write the array without the quotes", ErrUnparsed)
+// runsAt says whether what stands at byte i of text, in a […], may run: a $ or a backquote that the shell
+// does not expand where it is written; a <( or >( however it is written; a < or > right before an
+// expansion, and a ( right after one.
+func runsAt(text string, expanded []span, i int) bool {
+	inside := func(at int) bool {
+		return slices.ContainsFunc(expanded, func(e span) bool { return e.start <= at && at < e.end })
+	}
+	switch text[i] {
+	case '$', '`':
+		return !inside(i)
+	case '<', '>':
+		return !inside(i) && (strings.HasPrefix(text[i+1:], "(") || slices.ContainsFunc(expanded, func(e span) bool { return e.start == i+1 }))
+	case '(':
+		return !inside(i) && slices.ContainsFunc(expanded, func(e span) bool { return e.end == i })
+	}
+	return false
+}
 
-// dollarAt is 1 more than where the first $ or backquote of text stands that is in none of expanded; 0
-// where there is none.
+var errCompound = fmt.Errorf("%w: a quoted or escaped $, backquote, <( or >( in a quoted (…) value that Bash evaluates again; set it in a variable in a line before, or write the array without the quotes", ErrUnparsed)
+
+// dollarAt is 1 more than where the first $, backquote, <( or >( of text stands that is in none of
+// expanded; 0 where there is none.
 func dollarAt(text string, expanded []span) int {
 	for i := range len(text) {
-		if (text[i] == '$' || text[i] == '`') && !slices.ContainsFunc(expanded, func(e span) bool { return e.start <= i && i < e.end }) {
+		if (text[i] == '$' || text[i] == '`' || strings.HasPrefix(text[i:], "<(") || strings.HasPrefix(text[i:], ">(")) && !slices.ContainsFunc(expanded, func(e span) bool { return e.start <= i && i < e.end }) {
 			return i + 1
 		}
 	}
@@ -46,8 +64,9 @@ func dollarAt(text string, expanded []span) int {
 
 // compound says whether w is a name with a (…) for its value, one that holds such a $ or backquote.
 func compound(w word) bool {
-	at := strings.IndexByte(w.text, '=')
-	return at > 0 && strings.HasPrefix(w.text[at+1:], "(") && strings.HasSuffix(w.text, ")") && w.dollar > at+1
+	return strings.HasSuffix(w.text, ")") && slices.ContainsFunc(w.valueStarts(), func(at int) bool {
+		return at > 1 && strings.HasPrefix(w.text[at:], "(") && w.dollar > at
+	})
 }
 
 // takesCompound says whether words, a declaration, takes a quoted (…) value for the elements of an
@@ -143,6 +162,18 @@ func evaluates(words []word) error {
 	}
 	if found {
 		return errEvaluated
+	}
+	return nil
+}
+
+// letPairs is errArithmetic where words is a let, one that is no LetClause, with a word that may make a
+// <( or >(.
+func letPairs(words []word) error {
+	pairs := func(w word) bool {
+		return scanText(w.text, w.expanded, strings.ContainsAny(w.written, `'"\`), 0).pair
+	}
+	if words[0].text == "let" && slices.ContainsFunc(words[1:], pairs) {
+		return errArithmetic
 	}
 	return nil
 }
@@ -311,7 +342,15 @@ func wordsOf(n syntax.Node) []*syntax.Word {
 }
 
 // evaluatesWords is the error of one of evaluatedWords(n) in s.
-func (s script) evaluatesWords(n syntax.Node) error { return s.evaluatesAll(evaluatedWords(n)) }
+func (s script) evaluatesWords(n syntax.Node) error {
+	words := evaluatedWords(n)
+	for _, w := range words {
+		if s.scanWord(w).pair {
+			return errArithmetic
+		}
+	}
+	return s.evaluatesAll(words)
+}
 
 // evaluatesAll is the error of one of words, of s, that is evaluated again.
 func (s script) evaluatesAll(words []*syntax.Word) error {

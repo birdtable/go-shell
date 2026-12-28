@@ -171,7 +171,7 @@ func (r *reader) again(w reading, l overrun) error {
 	if err := second.walk(shorter, cut(w.parsed), w.in, w.depth); err != nil {
 		return err
 	}
-	r.reread, r.budget, r.later = second.reread, second.budget, second.later
+	r.reread, r.budget, r.later, r.lastDocs = second.reread, second.budget, second.later, second.lastDocs
 	// A word of the first reading holds the substitution as it is written.
 	opening := s.text[l.open-len("$(") : l.open]
 	short := strings.NewReplacer(s.text[l.open-len("$("):l.shut+1], opening+":)")

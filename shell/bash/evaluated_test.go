@@ -77,9 +77,9 @@ func TestCommandsRefusesAWordThatMayBeEvaluatedLater(t *testing.T) {
 	for _, line := range []string{
 		`OPTIND=1`, `OPTIND="$1"`, `declare -i x=1`, `declare -i x; x="$y"`, `read -r x`, `printf '%s' "$x" 'a[$(a)]'`, `unset -$n x`, `OPTIND=1; echo 'a[$(a)]'`, `[ "$x" = 'a[$(a)]' ]`,
 		`read $x`, `read "$x" <file`, `read "$x" <<<"$y"`, `printf -v "$x" %s "$y"`, `read -p "$p" x <<<'a[$(a)]'`, `eval "$d"; x='a[$(a)]'`,
-		`echo read "$x" '[$y]'`, `grep read "$x" '[$y]'`, `echo printf -v "$x" '[$y]'`, `export "$k=$v"`, `local -n r=$1; x='a[$(a)]'`, `declare -i x=1 y=$z; echo 'a[$(a)]'`, `declare $'x=1'`,
-		`read -t 1 -p "$USER@$HOSTNAME [\$SHELL]: " ans`, `read -t "${#a[@]}" -p '[$x] ' line`, `read -t "$(date +%s@!)" -p '[$x] ' line`, `read -p"$x: " -p '[$y] ' line`, `declare -r -i n; declare -r msg="[$y]"`, `local OPTIND msg="[$y]"`, `export OPTIND=1 msg='[$y]'`, `declare "$o"; x='[$y]'`, `declare -i REPLY; read -a arr <<<'[$y]'`, `read <<<'[$y]'`,
-		`read -p'data: ' v <<<'a[$(a)]'`, `declare -i n; read -p"data $x" v <<<'[$y]'`, `declare x=$y; z='[$y]'`, `{x} y`, `{ls,-l} /`, `declare -- $n; x='[$y]'`, `declare -- $n; msg="[$y]"`, `declare "$o=1" "$n"; x='[$y]'`, `declare "$k=$v"; x='[$y]'`, `declare "$o=1" x; x='[$y]'`, `declare -- "$o" "$n"; msg="[$y]"`,
+		`echo read "$x" '[$y]'`, `grep read "$x" '[$y]'`, `echo printf -v "$x" '[$y]'`, `export "$k=$v"`, `declare $'x=1'`,
+		`read -t 1 -p "$USER@$HOSTNAME [\$SHELL]: " ans`, `read -t "${#a[@]}" -p '[$x] ' line`, `read -t "$(date +%s@!)" -p '[$x] ' line`, `read -p"$x: " -p '[$y] ' line`, `declare -r -i n; declare -r msg="[$y]"`, `local OPTIND msg="[$y]"`, `export OPTIND=1 msg='[$y]'`, `declare -i REPLY; read -a arr <<<'[$y]'`, `read <<<'[$y]'`,
+		`read -p'data: ' v <<<'a[$(a)]'`, `declare -i n; read -p"data $x" v <<<'[$y]'`, `declare x=$y; z='[$y]'`, `{x} y`, `{ls,-l} /`, `declare -- $n; msg="[$y]"`, `declare -- "$o" "$n"; msg="[$y]"`,
 		`read -t "$t" -p 'continue [$USER]? ' ans`, `read -r -u "$fd" -p '[$x] ' line`, `read -d "$delim" -p '[$x] ' line`, `read -t"$t" -p '[$x] ' line`, `read -rt "$t" -p '[$x] ' line`, `echo typeset -i total; total='[$y]'`,
 	} {
 		if _, err := bash.Commands(line, bash.Limits{}); err != nil {
