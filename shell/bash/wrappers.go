@@ -94,11 +94,13 @@ func knownAs(text string) string {
 // empty, and neither is the command: a wrapper with no command after it stays, with no entry.
 func (r *reader) unwrap(words []word) ([]word, []Prefix, error) {
 	var taken []Prefix
+	// named is true once command only asks what a name stands for.
+	named := false
 	for {
 		name := knownAs(words[0].text)
 		w, ok := wrapperNamed(name)
 		if !ok {
-			if err := letPairs(words); err != nil {
+			if err := hides(words); err != nil && !named {
 				return words, taken, err
 			}
 			return words, taken, evaluates(words)
@@ -107,6 +109,7 @@ func (r *reader) unwrap(words []word) ([]word, []Prefix, error) {
 		if err != nil {
 			return nil, nil, err
 		}
+		named = named || asksName(name, off)
 		entries := []Prefix{prefix(Wrapper, off...)}
 		// env takes any word with = as a variable; sudo and the rest take a shell's names.
 		var given []word
@@ -125,6 +128,13 @@ func (r *reader) unwrap(words []word) ([]word, []Prefix, error) {
 		taken = append(taken, entries...)
 		words = rest
 	}
+}
+
+// asksName says whether off, what was taken off for the wrapper name, has command only ask for a name.
+func asksName(name string, off []word) bool {
+	return name == "command" && slices.ContainsFunc(off[1:], func(o word) bool {
+		return o.literal && isOption(o) && strings.ContainsAny(o.text, "vV")
+	})
 }
 
 // option is one option word as a wrapper reads it.
