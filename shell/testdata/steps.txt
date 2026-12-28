@@ -1,0 +1,108 @@
+# The cases of StepPath. A row is: rule | system | steps | folder | word | answer.
+# folder, word and answer are Go strings; the answer unplaced is ErrUnplaced. A row with several steps
+# is one case for each.
+#
+# A1  A step with no ".." comes to what SystemPath gives, for every step.
+# A2  cd takes each ".." from the text, on both systems.
+# A3  cd -P keeps each ".." on SystemUnix: the system follows a link before it.
+# A4  git -C keeps each ".." on SystemUnix and takes it from the text on SystemWindows.
+# A5  To git -C, "-", and "+" or "-" with digits, are names of folders.
+# R1  The folder the line stands in must be a full path.
+# R2  cd and cd -P to "-", or to "+" or "-" with digits, are not placed.
+# R3  An empty word is not placed.
+# R4  cd -P on SystemWindows with a ".." in the word is not placed.
+# R5  cd with a ".." in a relative word, from a folder that holds one, is not placed.
+# R6  What SystemPath does not place is not placed.
+# R7  No system and no step are not placed.
+
+A1 | unix    | cd cd-P git-C | "/a/b"         | "d"       | "/a/b/d"
+A1 | unix    | cd cd-P git-C | "/a/b"         | "d/./e"   | "/a/b/d/./e"
+A1 | unix    | cd cd-P git-C | "/a/b"         | "/x/y"    | "/x/y"
+A1 | unix    | cd cd-P git-C | "/a/b/.."      | "d"       | "/a/b/../d"
+A1 | unix    | cd cd-P git-C | "/a"           | "a\\.."   | "/a/a\\.."
+A1 | windows | cd cd-P git-C | "/c/a"         | "d"       | "C:/a/d"
+A1 | windows | cd cd-P git-C | "/c/a"         | "/d/x"    | "D:/x"
+A1 | windows | cd cd-P git-C | "C:/a"         | "C:\\x"   | "C:/x"
+A1 | windows | cd cd-P git-C | "//host/share" | "d"       | "//host/share/d"
+A1 | windows | cd cd-P git-C | "C:/a/.."      | "d"       | "C:/a/../d"
+A1 | unix    | cd cd-P git-C | "/a"           | "+1a"     | "/a/+1a"
+A1 | unix    | cd cd-P git-C | "/a"           | "+"       | "/a/+"
+
+A2 | unix    | cd | "/a/b" | ".."              | "/a"
+A2 | unix    | cd | "/a/b" | "link/.."         | "/a/b"
+A2 | unix    | cd | "/a/b" | "../c"            | "/a/c"
+A2 | unix    | cd | "/a"   | "../../.."        | "/"
+A2 | unix    | cd | "/a/b" | "/x/link/.."      | "/x"
+A2 | unix    | cd | "/a/b" | "d//e/.././f"     | "/a/b/d/f"
+A2 | unix    | cd | "/"    | "x/.."            | "/"
+A2 | windows | cd | "/c/a/b"         | ".."              | "C:/a"
+A2 | windows | cd | "/c/a"           | "link/.."         | "C:/a"
+A2 | windows | cd | "/c/a"           | ".."              | "C:/"
+A2 | windows | cd | "C:/a"           | "/c/x/link/.."    | "C:/x"
+A2 | windows | cd | "/c/a"           | "C:\\x\\link\\.." | "C:/x"
+A2 | windows | cd | "//host/share/d" | ".."              | "//host/share"
+A2 | windows | cd | "//host/share"   | "d/e/.."          | "//host/share/d"
+A2 | unix    | cd | "/a/link/.."     | "/x/link/.."      | "/x"
+A2 | windows | cd | "C:/a/link/.."   | "/c/x/link/.."    | "C:/x"
+
+A3 | unix | cd-P | "/a/b"      | ".."         | "/a/b/.."
+A3 | unix | cd-P | "/a/b"      | "link/.."    | "/a/b/link/.."
+A3 | unix | cd-P | "/a/b"      | "/x/link/.." | "/x/link/.."
+A3 | unix | cd-P | "/a/link/.." | ".."        | "/a/link/../.."
+
+A4 | unix    | git-C | "/a/b"           | ".."              | "/a/b/.."
+A4 | unix    | git-C | "/a/b"           | "link/.."         | "/a/b/link/.."
+A4 | unix    | git-C | "/a/b"           | "/x/link/.."      | "/x/link/.."
+A4 | unix    | git-C | "/a/link/.."     | ".."              | "/a/link/../.."
+A4 | windows | git-C | "/c/a/b"         | ".."              | "C:/a"
+A4 | windows | git-C | "/c/a"           | "link/.."         | "C:/a"
+A4 | windows | git-C | "/c/a"           | ".."              | "C:/"
+A4 | windows | git-C | "C:/a"           | "/c/x/link/.."    | "C:/x"
+A4 | windows | git-C | "/c/a"           | "C:\\x\\link\\.." | "C:/x"
+A4 | windows | git-C | "//host/share/d" | ".."              | "//host/share"
+A4 | windows | git-C | "//host/share"   | "d/e/.."          | "//host/share/d"
+A4 | windows | git-C | "C:/a/link/.."   | ".."              | "C:/"
+
+A5 | unix    | git-C | "/a"   | "-" | "/a/-"
+A5 | windows | git-C | "/c/a" | "-" | "C:/a/-"
+A5 | unix    | git-C | "/a"   | "+1" | "/a/+1"
+A5 | windows | git-C | "/c/a" | "-0" | "C:/a/-0"
+
+R1 | unix    | cd cd-P git-C | ""     | "x"    | unplaced
+R1 | unix    | cd cd-P git-C | "sub"  | "x"    | unplaced
+R1 | unix    | cd cd-P git-C | "sub"  | "/x"   | unplaced
+R1 | windows | cd cd-P git-C | ""     | "/c/x" | unplaced
+R1 | windows | cd cd-P git-C | "sub"  | "/c/x" | unplaced
+R1 | windows | cd cd-P git-C | "/tmp" | "C:/x" | unplaced
+R1 | windows | cd cd-P git-C | "\\x"  | "C:/x" | unplaced
+
+R2 | unix    | cd cd-P | "/a"   | "-" | unplaced
+R2 | windows | cd cd-P | "/c/a" | "-" | unplaced
+R2 | unix    | cd cd-P | "/a"   | "+1"  | unplaced
+R2 | unix    | cd cd-P | "/a"   | "-0"  | unplaced
+R2 | windows | cd cd-P | "/c/a" | "+12" | unplaced
+
+R3 | unix    | cd cd-P git-C | "/a"   | "" | unplaced
+R3 | windows | cd cd-P git-C | "/c/a" | "" | unplaced
+
+R4 | windows | cd-P | "/c/a/b" | ".."              | unplaced
+R4 | windows | cd-P | "/c/a"   | "link/.."         | unplaced
+R4 | windows | cd-P | "/c/a"   | "C:/x/link/.."    | unplaced
+R4 | windows | cd-P | "/c/a"   | "/c/x/link/.."    | unplaced
+R4 | windows | cd-P | "/c/a"   | "C:\\x\\link\\.." | unplaced
+
+R5 | unix    | cd | "/a/link/.."     | ".."   | unplaced
+R5 | unix    | cd | "/a/link/.."     | "d/.." | unplaced
+R5 | windows | cd | "C:/a/link/.."   | ".."   | unplaced
+R5 | windows | cd | "C:\\a\\link\\.." | ".."  | unplaced
+
+R6 | windows | cd cd-P git-C | "/c/a" | "/tmp/x"   | unplaced
+R6 | windows | cd cd-P git-C | "/c/a" | "/usr/.."  | unplaced
+R6 | windows | cd cd-P git-C | "/c/a" | "a\\b"     | unplaced
+R6 | windows | cd git-C      | "/c"   | ".."       | unplaced
+R6 | windows | cd git-C      | "/c/a" | "../../.." | unplaced
+
+R7 | none    | cd cd-P git-C | "/a"   | "x" | unplaced
+R7 | unix    | none          | "/a"   | "x" | unplaced
+R7 | windows | none          | "/c/a" | "x" | unplaced
+R7 | unix    | past          | "/a"   | "x" | unplaced
