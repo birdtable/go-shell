@@ -15,7 +15,7 @@ import (
 // does not show, every name is one: "*" stands for them.
 func (r *reader) integers(s script, file *syntax.File) error {
 	if r.ints == nil {
-		r.ints = map[string]bool{"BASHPID": true, "HISTCMD": true, "LINENO": true, "OPTIND": true, "RANDOM": true, "SRANDOM": true}
+		r.ints = map[string]bool{"BASHPID": true, "HISTCMD": true, "LINENO": true, "OPTIND": true, "RANDOM": true, "SECONDS": true, "SRANDOM": true}
 	}
 	var err error
 	syntax.Walk(file, func(n syntax.Node) bool {
@@ -24,7 +24,7 @@ func (r *reader) integers(s script, file *syntax.File) error {
 			words, err = s.commandWords(n)
 		}
 		if len(words) > 0 && slices.Contains([]string{"declare", "typeset", "local"}, words[0].text) {
-			r.declared(words[1:])
+			r.declared(words[1:], s.same)
 		}
 		return err == nil
 	})
@@ -32,16 +32,25 @@ func (r *reader) integers(s script, file *syntax.File) error {
 }
 
 // declared adds to r.ints the names of args, those of a declaration that may make them integers.
-func (r *reader) declared(args []word) {
+func (r *reader) declared(args []word, same bool) {
 	given := slices.ContainsFunc(args, func(w word) bool {
 		return strings.HasPrefix(w.text, "-") && strings.ContainsAny(w.text, "in")
 	})
 	if !given && !slices.ContainsFunc(args, func(w word) bool { return hidden(w) && !w.assigns() }) {
 		return
 	}
-	if splitsOption(args) {
+	split := splitsOption(args)
+	// An option that an eval or trap script gives counts for the whole line.
+	r.later.every = r.later.every || same && (given || split)
+	if split {
 		r.ints["*"] = true
 	}
+	r.declaredNames(args, given, same)
+}
+
+// declaredNames adds to r.ints the names that args, those of a declaration, has. given says that one of
+// args is -i or -n as written.
+func (r *reader) declaredNames(args []word, given, same bool) {
 	// optional says whether a word before may be an option that the line does not show.
 	optional, ended := false, false
 	for _, a := range args {
@@ -54,9 +63,11 @@ func (r *reader) declared(args []word) {
 		if optional && !shown {
 			r.ints["*"] = true
 		}
-		optional = optional || !ended && hidden(a) && !a.assigns()
 		// A brace list may hold the option and the name in one word.
-		if given && !shown && !strings.HasPrefix(a.text, "-") || !a.literal && strings.HasPrefix(a.text, "{") {
+		braced := !a.literal && strings.HasPrefix(a.text, "{")
+		r.later.every = r.later.every || same && (optional || braced)
+		optional = optional || !ended && hidden(a) && !a.assigns()
+		if given && !shown && !strings.HasPrefix(a.text, "-") || braced {
 			r.ints["*"] = true
 		}
 	}
@@ -181,7 +192,7 @@ func namesInteger(words []word, names map[string]bool) bool {
 	}
 	name, args := words[0].text, words[1:]
 	// An option that the line does not show may give the name.
-	if (name == "read" || name == "printf") && hidesOption(args, valuedOptions(name)) {
+	if (name == "read" || name == "printf" || name == "mapfile" || name == "readarray") && hidesOption(args, valuedOptions(name)) {
 		return true
 	}
 	var given []word
@@ -190,6 +201,12 @@ func namesInteger(words []word, names map[string]bool) bool {
 		given = append(operands(args, "adinNptu"), optionValues(args, 'a', "dinNptu")...)
 		// With no name, read gives its line to REPLY.
 		if len(given) == 0 && isInteger(names, "REPLY") {
+			return true
+		}
+	case "mapfile", "readarray":
+		given = operands(args, valuedOptions(name))
+		// With no name, an integer MAPFILE counts.
+		if len(given) == 0 && isInteger(names, "MAPFILE") {
 			return true
 		}
 	case "printf":
@@ -241,11 +258,18 @@ func (s script) givesInteger(n syntax.Node, names map[string]bool) ([]syntax.Nod
 // statementValues is what n, a statement of s, gives to one of names with a builtin.
 func (s script) statementValues(n *syntax.Stmt, names map[string]bool) ([]syntax.Node, error) {
 	words, err := s.commandWords(n.Cmd)
-	if err != nil || !namesInteger(words, names) {
+	if err != nil {
 		return nil, err
 	}
-	// read and printf take the value from the whole statement, a declaration from the word itself.
-	if words[0].text == "read" || words[0].text == "printf" {
+	// With OPTARG an integer, a getopts counts.
+	if len(words) > 0 && words[0].text == "getopts" && isInteger(names, "OPTARG") {
+		return []syntax.Node{n.Cmd}, nil
+	}
+	if !namesInteger(words, names) {
+		return nil, nil
+	}
+	// read, mapfile and printf take the value from the whole statement, a declaration from the word itself.
+	if slices.Contains([]string{"read", "mapfile", "readarray", "printf"}, words[0].text) {
 		return []syntax.Node{n}, nil
 	}
 	return s.declaredValues(n.Cmd, names)

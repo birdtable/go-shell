@@ -186,18 +186,26 @@ var errArithmetic = fmt.Errorf("%w: arithmetic or a subscript has a quoted or es
 
 var errQuotedSlash = fmt.Errorf("%w: a ${…/…} has a quoted or escaped $ or backquote after a / in quotes in its pattern; set that text in a variable in a line before", ErrUnparsed)
 
+var errReplaceEscape = fmt.Errorf("%w: a ${…/…} has a $'…' with an escape that is not read; write the character itself", ErrUnparsed)
+
 // replaceRuns is the error of p, a ${…}, where what its / or // holds may run.
 func replaceRuns(p *syntax.ParamExp) error {
-	if p.Repl != nil && expansionAfterSlash(p.Repl) {
+	if p.Repl == nil {
+		return nil
+	}
+	switch found, unread := expansionAfterSlash(p.Repl); {
+	case unread:
+		return errReplaceEscape
+	case found:
 		return errQuotedSlash
 	}
 	return nil
 }
 
 // expansionAfterSlash says whether r holds a $ or a backquote as text, quoted or escaped, anywhere after
-// a / that is in quotes in its pattern.
-func expansionAfterSlash(r *syntax.Replace) bool {
-	slash, found, depth := false, false, 0
+// a / that is in quotes in its pattern, and whether it holds a $'…' with an escape that is not read.
+func expansionAfterSlash(r *syntax.Replace) (found, unread bool) {
+	slash, depth := false, 0
 	// name is the name of the parameter last met, which is $ in $$.
 	var name *syntax.Lit
 	text := func(t string) {
@@ -222,7 +230,7 @@ func expansionAfterSlash(r *syntax.Replace) bool {
 			return false
 		case *syntax.SglQuoted:
 			t, err := quoted(n)
-			found = found || err != nil
+			unread = unread || err != nil
 			text(t)
 		case *syntax.Lit:
 			switch {
@@ -242,7 +250,7 @@ func expansionAfterSlash(r *syntax.Replace) bool {
 	if slash && r.With != nil {
 		syntax.Walk(r.With, visit)
 	}
-	return found
+	return found, unread
 }
 
 // quotesExpansion says whether x holds a $ or a backquote as text, quoted or escaped, or a

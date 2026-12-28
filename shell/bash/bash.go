@@ -100,6 +100,8 @@ type script struct {
 	notBash bool
 	// other is true for one of zsh, ksh or mksh.
 	other bool
+	// same is true for a script of eval or trap, and for a script in one.
+	same bool
 	// readAgain holds the later ends, as open and at, that a reading further out reads again.
 	readAgain map[span]bool
 }
@@ -142,6 +144,7 @@ type reader struct {
 	other         bool
 	// outer are the entries that stood around the script being read.
 	outer []Prefix
+	later later
 }
 
 // Commands are the simple commands line runs, in the order the reading meets them: those of every
@@ -283,12 +286,17 @@ type reader struct {
 //
 // So is a quoted or escaped $ or backquote inside a […]:
 //
-//   - In a value given to BASHPID, HISTCMD, LINENO, OPTIND, RANDOM or SRANDOM.
+//   - In a value given to BASHPID, HISTCMD, LINENO, OPTIND, RANDOM, SECONDS or SRANDOM.
 //   - In a value given to a name that has -i, -n or an option that is not written out. The line, or a
 //     script in it that is read, gives the name that option.
 //   - In a value given to any name, once -i or -n stands with a name that is not written out, or an
 //     option and a name of one declaration both come from expansions, or may come from one expansion
-//     that can give several words.
+//     that can give several words, or a script of eval or trap gives a name -i or -n.
+//   - In a word of any command, or in a value given to any name, where a getopts may take its
+//     arguments from around it and OPTARG is an integer.
+//   - In a here-document or here-string of any statement, where the line has a read, mapfile or readarray
+//     of an integer, or a select where REPLY is one. A mapfile or readarray with an option that is not
+//     written out counts as one of an integer.
 //   - Where read, printf -v or a declaration takes its name from an expansion.
 //   - After an option that is not written out of declare, typeset, local, export, readonly, read,
 //     printf or wait.
@@ -330,6 +338,9 @@ func readLine(line string, l Limits) (*reader, error) {
 		r.budget = l.Bytes * (r.depth + 1)
 	}
 	if err := r.read(script{text: line}, 0); err != nil {
+		return nil, err
+	}
+	if err := r.later.error(r.ints); err != nil {
 		return nil, err
 	}
 	return r, nil
@@ -450,6 +461,7 @@ func (r *reader) walk(s script, parsed string, in byte, depth int) error {
 		if err = s.evaluatesIntegers(n, r.ints); err != nil {
 			return false
 		}
+		r.gathers(s, n)
 		r.note(s, n)
 		switch n := n.(type) {
 		case *syntax.Stmt:
@@ -533,6 +545,7 @@ func (r *reader) call(s script, c *syntax.CallExpr, timed []word, fed *syntax.Re
 		}
 		words = append(words, w)
 	}
+	written := words[len(timed):]
 	words, own, err := r.readable(words)
 	if err != nil {
 		return err
@@ -553,6 +566,7 @@ func (r *reader) call(s script, c *syntax.CallExpr, timed []word, fed *syntax.Re
 	}
 	own = slices.Insert(own, at, assigned...)
 	inner, scripted := scriptOf(words)
+	r.takesWords(written, words)
 	reads, may := false, false
 	if !scripted && fed != nil {
 		reads, may = readsInput(words)
@@ -582,6 +596,8 @@ func (r *reader) call(s script, c *syntax.CallExpr, timed []word, fed *syntax.Re
 // hands is inner, the script that words, a command of s, hands on, with what it takes from both.
 func (s script) hands(inner script, words []word) script {
 	inner.notBash, inner.other = notBash(words, s.notBash), s.other || otherShell(words)
+	_, _, shell := shellArgs(words)
+	inner.same = s.same || !shell
 	return inner
 }
 

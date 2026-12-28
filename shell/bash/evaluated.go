@@ -156,6 +156,8 @@ func valuedOptions(name string) string {
 		return "v"
 	case "wait":
 		return "p"
+	case "mapfile", "readarray":
+		return "dnOsuCc"
 	}
 	return ""
 }

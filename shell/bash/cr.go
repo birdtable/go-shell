@@ -67,7 +67,7 @@ func withoutCR(s script) script {
 			at[i+1]++
 		}
 	}
-	out := script{text: strings.ReplaceAll(s.text, "\r", ""), notBash: s.notBash, other: s.other}
+	out := script{text: strings.ReplaceAll(s.text, "\r", ""), notBash: s.notBash, other: s.other, same: s.same}
 	for _, e := range s.expanded {
 		out.expanded = append(out.expanded, span{at[e.start], at[e.end]})
 	}

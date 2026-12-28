@@ -1,0 +1,3 @@
+kind: Security
+body: "shell/bash: `Commands` and `Read` answer `ErrUnparsed` for a line that has a quoted or escaped `$` or backquote in a `[…]` where Bash may evaluate it again: a line with `read`, `mapfile`, `readarray`, `select` or `getopts` and an integer name, a line that gives `SECONDS` a value, and a line whose `eval` or `trap` script gives a name an attribute. The error for a `${…/…}` with a `$'…'` escape that is not read names the escape."
+time: 2026-12-24T07:52:00Z

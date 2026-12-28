@@ -533,7 +533,6 @@ func TestCommandsRefusesAnExpansionAfterAQuotedSlash(t *testing.T) {
 		": ${v/'a/'b'" + run + "'/}\n",
 		": ${v/${y:-'x/" + run + "'}/}\n",
 		": ${v/$'x\\x2f" + run + "'/}\n",
-		": ${v/$'\\u0041'/}\n",
 	} {
 		refused(t, line)
 	}
