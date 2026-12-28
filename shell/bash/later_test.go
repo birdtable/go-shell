@@ -187,13 +187,11 @@ func TestCommandsRefusesTheInputOfAnyStatementBesideAReadOfAnInteger(t *testing.
 	}
 	for _, line := range []string{
 		`bash 3<<<'a[$(a)]' <<<'read -u 3 x'`, `trap 'read x' EXIT; exit <<<'a[$(a)]'`,
-		`f() { read x; }; compgen -F f <<<'a[$(a)]'`, `f() { read x; }; mapfile -C f y <<<'a[$(a)]'`,
 		`command_not_found_handle() { read x; }; nosuch <<<'a[$(a)]'`, `: {fd}<<<'a[$(a)]'; read -u "$fd" x`,
 		`declare -ai x; mapfile -t y <<<'a[$(a)]'`,
 		`cat <<<'a[$(a)]' 2>"$(read x; echo /dev/stderr)"`,
 		`: 3<<<'a[$(a)]' >"$(read -u 3 x; echo /dev/null)"`,
 		`: <<<'a[$(a)]' 3<<<"$(read x)"`, `: <<<'a[$(a)]' 3< <(read x)`,
-		`f() { read x; }; jobs -x f <<<'a[$(a)]'`,
 		`set -m; trap 'read x' CHLD; sleep 0.2 & wait <<<'a[$(a)]'`,
 		`read OPTIND; cat <<<a`, "read OPTIND; cat <<'E'\nb\nE\n", "cat" + doc, `cat <<<'a[$(a)]'`,
 		"read y </dev/null; x=$(cat <<'E'\n'\nE\n)'; ) ; { read y; } <<<\"a[\\$(a)]\" #'\n",

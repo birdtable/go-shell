@@ -411,6 +411,12 @@ func (r *reader) assigned(w word, before, byEnv bool) {
 	written := w.asWritten()
 	name, shown := nameOf(w)
 	left, value, has := strings.Cut(w.text, "=")
+	// A declaration's = is the first outside brackets, as in a[i=1]=x.
+	if at := w.equals(); !byEnv {
+		if has = at >= 0; has {
+			left, value = w.text[:at], w.text[at+1:]
+		}
+	}
 	// A bare name assigns nothing, but an expansion may give a name and a value.
 	if !has && (w.literal || len(w.expanded) == 0) {
 		return

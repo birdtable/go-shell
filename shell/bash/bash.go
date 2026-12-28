@@ -3,6 +3,7 @@
 // It reads syntax and runs nothing: it expands no variable, starts no program and looks at no file. So
 // it cannot see what a variable, an alias or a script file holds, or what a program does with the text
 // it is given: a quoted string and a heredoc's body are data, unless a shell reads them as its script.
+// The file that . or source names is not read: such a file may run anything.
 //
 // A shell whose script comes from anywhere else, a pipe, a file, another descriptor or the terminal,
 // is given as its own words. A caller that guards a command treats such a bare shell as one that may
@@ -301,17 +302,39 @@ type reader struct {
 // So is a ${…@P}, whatever the line holds: Bash 4.4 and later expand the value as a prompt, which runs a
 // $(…) in it.
 //
-// So is a backquote, <(, >(, $(, ${ or $[ in an extended pattern outside ${…}, as in [[ x == @($(a)) ]].
+// So is a quote, a backslash, a backquote, <(, >(, $(, ${ or $[ in an extended pattern outside ${…}, as
+// in [[ x == @($(a)) ]], and a command that starts with an extended pattern, as !(a). So is a <( or >(
+// written as text, with no backslash that escapes it, in the word or pattern of a ${…}, in double quotes
+// around it too, or in a =~ pattern.
 //
-// So is a line that gives declare, typeset or local, or export or readonly with -a or -A, a (…) value
-// from an expansion, and has a text that starts with ( and holds a quoted or escaped $, backquote, <( or
-// >(. And where a getopts may take its arguments from around it, OPTARG is expanded into a value and the
+// So is a line that gives declare, typeset or local, or export or readonly with -a or -A, a value that
+// starts with an expansion, and has a text, or the value in a text as name=(…), that starts with ( and
+// holds a quoted or escaped $, backquote, <( or >(. Where such a declaration takes a word with an
+// expansion, and the word has a value that starts with (, or no = written before the expansion, as
+// "m=($x)" and "$k=$v", any such text counts, whatever it starts with.
+//
+// So are these, which may run what the line does not list: compgen with -W, -C or -F, mapfile or
+// readarray with -C, jobs -x and hash -p, and these where an option that is not written out may be one of
+// those, as in compgen -c "$x" (write compgen -c -- "$x"); fc, but to list with -l and words written out;
+// alias with a = or an expansion; BASH_ALIASES or BASH_CMDS given a value; and ! expansion: set -H and
+// set -o histexpand, behind a word that is not shown too, as in set $o -H, shopt -s histexpand with -o or
+// without, a shell started with ! expansion switched on, and a value of SHELLOPTS that holds histexpand.
+// A switch that the line does not show, as in set $o, set -o "$x" or shopt -so "$x", is not refused: such
+// an option is in the options that Read gives, with a name that is not known, for a caller to hold.
+// bash -i with its script on the input has ! expansion on by itself. Refused too is . or source of /dev/stdin,
+// /dev/stdout, /dev/stderr, /dev/fd/N, /proc/self/fd/N or /proc/thread-self/fd/N. set -o history alone is
+// read, as are complete and bind -x, whose commands run when a person types a key, and command -v fc, which
+// only asks whether fc is there.
+//
+// And where a getopts may take its arguments from around it, OPTARG is expanded into a value and the
 // line evaluates a name or an expansion, a quoted or escaped $ in a […] counts in any word of a command
 // and any value.
 //
 // Commands does not follow a text that is not on the line, as one of a file, of the environment or of the
-// output of a command other than echo and printf, or a value put together from pieces. PS0, PS1, PS4,
-// PROMPT_COMMAND, BASH_ENV and ENV, which Bash may expand by itself, are in the assignments that Read
+// output of a command other than echo and printf, or a value put together from pieces, as in
+// declare -a "m=$a$b". So a declaration that takes its word from there is not refused: after
+// read -r x <file, declare -a "$x" may run what the file holds. PS0, PS1, PS4, PROMPT_COMMAND, BASH_ENV,
+// ENV, SHELLOPTS and BASH_FUNC_name%%, which Bash may act on by itself, are in the assignments that Read
 // gives, for a caller to hold.
 //
 // So is a quoted or escaped $ or backquote inside a […]:
@@ -371,6 +394,9 @@ func readLine(line string, l Limits) (*reader, error) {
 		return nil, err
 	}
 	if err := r.later.error(r.ints); err != nil {
+		return nil, err
+	}
+	if err := runsLater(r.found); err != nil {
 		return nil, err
 	}
 	return r, nil
@@ -548,15 +574,18 @@ func (r *reader) readLater(w reading) error {
 
 var errPrompt = fmt.Errorf("%w: ${…@P} expands a value as a prompt, which runs what it holds; set or print the value without @P", ErrUnparsed)
 
-var errPattern = fmt.Errorf("%w: an extended pattern that holds a substitution or a ${…}, as @($(…)), is not read; set its value in a variable in a line before", ErrUnparsed)
+var errPattern = fmt.Errorf("%w: an extended pattern that holds a quote, a backslash, a substitution or a ${…}, as @($(…)), is not read; set its value in a variable in a line before", ErrUnparsed)
 
 // substitutes matches what may start a substitution in the text of a pattern.
 var substitutes = regexp.MustCompile("`|[<>]\\(|\\$[({\\[]")
 
 // refuses is the error of a part of s that runs or gives what the line does not: a $"…" and a ${…@P}
-// anywhere, an extended pattern outside ${…} that holds a substitution or a ${…}, and a $'…' where its
-// shell may not be Bash.
+// anywhere, a <( or >( kept as text in a ${…} or a =~ pattern, an extended pattern outside ${…} that
+// holds a quote, a backslash, a substitution or a ${…}, and a $'…' where its shell may not be Bash.
 func (s script) refuses(n syntax.Node) error {
+	if keepsPair(n) {
+		return errPair
+	}
 	switch q := n.(type) {
 	case *syntax.ParamExp:
 		// The operator starts the word, whatever stands behind it.
@@ -566,7 +595,8 @@ func (s script) refuses(n syntax.Node) error {
 			}
 		}
 	case *syntax.ExtGlob:
-		if substitutes.MatchString(strings.ReplaceAll(q.Pattern.Value, "\\\n", "")) {
+		// A quote or a backslash may end the pattern elsewhere than Bash ends it.
+		if strings.ContainsAny(q.Pattern.Value, `'"\`) || substitutes.MatchString(q.Pattern.Value) {
 			return errPattern
 		}
 	case *syntax.DblQuoted:
@@ -586,13 +616,9 @@ func (r *reader) call(s script, c *syntax.CallExpr, timed []word, fed *syntax.Re
 	if len(c.Args) == 0 {
 		return nil
 	}
-	words := slices.Clone(timed)
-	for _, a := range c.Args {
-		w, err := unquote(s, a)
-		if err != nil {
-			return err
-		}
-		words = append(words, w)
+	words, err := s.callWords(timed, c)
+	if err != nil {
+		return err
 	}
 	written := words[len(timed):]
 	words, own, err := r.readable(words)

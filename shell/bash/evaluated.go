@@ -143,22 +143,16 @@ func evaluates(words []word) error {
 	}
 	var found bool
 	switch words[0].text {
-	case "let", "unset":
+	case "let":
+		// One that is no LetClause.
+		if slices.ContainsFunc(args, mayPair) {
+			return errArithmetic
+		}
 		found = slices.ContainsFunc(args, anywhere)
 	case "declare", "typeset", "local", "export":
 		found = slices.ContainsFunc(args, word.inName) || valuesEvaluated(words) && slices.ContainsFunc(args, anywhere)
-	case "read":
-		found = slices.ContainsFunc(operands(args, "adinNptu"), anywhere)
-	case "getopts":
-		found = len(args) > 1 && anywhere(args[1])
-	case "printf":
-		found = slices.ContainsFunc(optionValues(args, 'v', ""), anywhere)
-	case "wait":
-		found = slices.ContainsFunc(optionValues(args, 'p', ""), anywhere)
-	case "test", "[":
-		for i := 1; i < len(args); i++ {
-			found = found || (args[i-1].text == "-v" || hidden(args[i-1])) && anywhere(args[i])
-		}
+	default:
+		found = slices.ContainsFunc(nameWords(words), anywhere)
 	}
 	if found {
 		return errEvaluated
@@ -166,14 +160,34 @@ func evaluates(words []word) error {
 	return nil
 }
 
-// letPairs is errArithmetic where words is a let, one that is no LetClause, with a word that may make a
-// <( or >(.
-func letPairs(words []word) error {
-	pairs := func(w word) bool {
-		return scanText(w.text, w.expanded, strings.ContainsAny(w.written, `'"\`), 0).pair
-	}
-	if words[0].text == "let" && slices.ContainsFunc(words[1:], pairs) {
-		return errArithmetic
+// mayPair says whether w, a word of let, may make a <( or >(.
+func mayPair(w word) bool {
+	return scanText(w.text, w.expanded, strings.ContainsAny(w.written, `'"\`), 0).pair
+}
+
+// nameWords are the words that words, a builtin with its arguments, takes as names. The name that read's
+// -a takes is not one of them.
+func nameWords(words []word) []word {
+	args := words[1:]
+	switch words[0].text {
+	case "unset":
+		return args
+	case "read":
+		return operands(args, "adinNptu")
+	case "getopts":
+		return args[min(1, len(args)):min(2, len(args))]
+	case "printf":
+		return optionValues(args, 'v', "")
+	case "wait":
+		return optionValues(args, 'p', "")
+	case "test", "[":
+		var names []word
+		for i := 1; i < len(args); i++ {
+			if args[i-1].text == "-v" || hidden(args[i-1]) {
+				names = append(names, args[i])
+			}
+		}
+		return names
 	}
 	return nil
 }
@@ -343,6 +357,10 @@ func wordsOf(n syntax.Node) []*syntax.Word {
 
 // evaluatesWords is the error of one of evaluatedWords(n) in s.
 func (s script) evaluatesWords(n syntax.Node) error {
+	// A =~ takes its pattern here, where refuses is not asked.
+	if keepsPair(n) {
+		return errPair
+	}
 	words := evaluatedWords(n)
 	for _, w := range words {
 		if s.scanWord(w).pair {

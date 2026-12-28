@@ -22,9 +22,9 @@ type later struct {
 	// here-string of any statement, in a word of a command, and in a value given to any name.
 	input, args, value bool
 	// evaluating is true once a place evaluates a name or an expansion, inside once one does with an
-	// expansion in its […], listed once a declaration takes a (…) value from an expansion, and optarg
-	// once OPTARG is expanded into a value.
-	evaluating, inside, listed, optarg bool
+	// expansion in its […], listed once a declaration takes a value that starts with an expansion, pieced once
+	// it takes one that any text may get into, and optarg once OPTARG is expanded into a value.
+	evaluating, inside, listed, pieced, optarg bool
 	// found is what the texts of the line hold. calls is the same for the words of each command, by the
 	// name it is called by, and funcs are the functions the line defines.
 	found texts
@@ -42,11 +42,14 @@ func (t texts) or(u texts) texts {
 
 // held is what w, a text that the line gives, holds: the one place that says whether a text counts.
 func held(w word) texts {
-	value := 0
-	if name, _, ok := strings.Cut(w.text, "="); ok && isAssignment(strings.TrimSuffix(name, "+")+"=") {
-		value = len(name) + 1
+	list := w.dollar > 0 && strings.HasPrefix(w.text, "(")
+	// A word that is expanded from end to end has no = outside its expansions, so both starts are judged.
+	for _, at := range w.valueStarts() {
+		// The name may be an element's, as m[i=1].
+		name, _, _ := strings.Cut(w.text[:at-1], "[")
+		list = list || isAssignment(strings.TrimSuffix(name, "+")+"=") && w.dollar > at && strings.HasPrefix(w.text[at:], "(")
 	}
-	return texts{w.evaluated > 0, w.dollar > 0, w.dollar > value && strings.HasPrefix(w.text[value:], "(")}
+	return texts{w.evaluated > 0, w.dollar > 0, list}
 }
 
 // place keeps that Bash evaluates a name or an expansion somewhere on the line, inside its […] or not.
@@ -75,7 +78,7 @@ func (l *later) error(ints map[string]bool) error {
 	for _, name := range l.funcs {
 		found = found.or(l.calls[name])
 	}
-	if l.evaluating && found.bracketed || l.inside && found.dollar || l.listed && found.list {
+	if l.evaluating && found.bracketed || l.inside && found.dollar || l.listed && found.list || l.pieced && found.dollar {
 		return errElsewhere
 	}
 	return nil
@@ -107,7 +110,6 @@ func (r *reader) gathers(s script, n syntax.Node) {
 	// Values that cannot be told are none here: l.value is set for them.
 	given, err := s.givesInteger(n, map[string]bool{"*": true})
 	if err != nil {
-		// l.value is set for what cannot be told.
 		given = nil
 	}
 	for _, g := range given {
@@ -267,40 +269,42 @@ func (l *later) takesNames(words []word) {
 		if words[0].text != "export" && words[0].text != "readonly" || takesCompound(words) {
 			names = args
 		}
-		l.listed = l.listed || takesCompound(words) && slices.ContainsFunc(args, listExpanded)
+		if takesCompound(words) {
+			l.listed = l.listed || slices.ContainsFunc(args, listExpanded)
+			l.pieced = l.pieced || slices.ContainsFunc(args, listPieced)
+		}
 	case "let":
 		// Reached behind command or builtin, or as \let, it is no LetClause.
 		for _, w := range args {
 			found := scanText(w.text, w.expanded, false, 0)
 			l.place(found.reads || len(w.expanded) > 0, found.inside)
 		}
-	case "unset":
-		names = args
 	case "read":
-		names = slices.Concat(operands(args, "adinNptu"), optionValues(args, 'a', "dinNptu"))
-	case "getopts":
-		names = args[min(1, len(args)):min(2, len(args))]
-	case "printf":
-		names = optionValues(args, 'v', "")
-	case "wait":
-		names = optionValues(args, 'p', "")
-	case "test", "[":
-		for i := 1; i < len(args); i++ {
-			if args[i-1].text == "-v" || hidden(args[i-1]) {
-				names = append(names, args[i])
-			}
-		}
+		names = slices.Concat(nameWords(words), optionValues(args, 'a', "dinNptu"))
+	default:
+		names = nameWords(words)
 	}
 	for _, w := range names {
 		l.name(w)
 	}
 }
 
-// listExpanded says whether w gives a name a value that may be a (…) from an expansion.
+// listExpanded says whether a value of w starts with an expansion, which may give a (…).
 func listExpanded(w word) bool {
-	return len(w.expanded) > 0 && slices.ContainsFunc(w.valueStarts(), func(at int) bool {
-		return strings.HasPrefix(w.text[at:], "(") || slices.ContainsFunc(w.expanded, func(e span) bool { return e.start == at })
+	return slices.ContainsFunc(w.valueStarts(), func(at int) bool {
+		return slices.ContainsFunc(w.expanded, func(e span) bool { return e.start == at })
 	})
+}
+
+// listPieced says whether w, a word with an expansion, may give a (…) value from a text that does not start
+// with (: a value of w starts with (, or no = is written before the expansion.
+func listPieced(w word) bool {
+	if len(w.expanded) == 0 {
+		return false
+	}
+	at := w.equals()
+	return at < 0 || at > w.expanded[0].start ||
+		slices.ContainsFunc(w.valueStarts(), func(at int) bool { return strings.HasPrefix(w.text[at:], "(") })
 }
 
 // takesWords keeps what words, a command as its wrappers leave it, holds for later. written is the command
