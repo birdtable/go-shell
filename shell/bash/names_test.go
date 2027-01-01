@@ -2,6 +2,7 @@ package bash_test
 
 import (
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -106,11 +107,36 @@ func TestCommandsKeepsCRLFInAWrappersQuotedPath(t *testing.T) {
 	readsBoth(t, "\r\n", "/")
 }
 
+// What it costs when this fails: the fuzz target below calls a refusal of Commands a failure, or takes
+// an answer where the line must be refused.
+func TestCommandsRefusesSomeWrappersQuotedPaths(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, dir string }{
+		{"a carriage return at a line end and another elsewhere", "a\r\nb\rc"},
+		{"a dollar, backslashes and a newline", "a$\\\nb"},
+		{"the same with a carriage return between them", "a$\r\\\nb"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			for _, sep := range []string{"/", `\`} {
+				readsBoth(t, c.dir, sep)
+			}
+		})
+	}
+}
+
 // readsBoth reads git push behind a quoted Sudo.EXE in dir: once, or for a dir with a carriage
-// return once with each kept and then once with each removed.
+// return once with each kept and then once with each removed. A refused dir gets ErrUnparsed and no
+// answer.
 func readsBoth(t *testing.T, dir, sep string) {
 	t.Helper()
 	line := "'" + dir + sep + "Sudo.EXE' git push"
+	if refused(dir) {
+		if cmds, err := bash.Commands(line, bash.Limits{}); !errors.Is(err, bash.ErrUnparsed) || cmds != nil {
+			t.Errorf("%q: %d commands, %v, want ErrUnparsed", line, len(cmds), err)
+		}
+		return
+	}
 	want := []string{"W:" + dir + sep + "Sudo.EXE " + push}
 	if strings.Contains(dir, "\r") {
 		want = append(want, "W:"+strings.ReplaceAll(dir, "\r", "")+sep+"Sudo.EXE "+push)
@@ -131,6 +157,17 @@ func readsBoth(t *testing.T, dir, sep string) {
 			}
 		}
 	}
+}
+
+// cutAfterDollar is a dollar, one or more backslashes and a newline in a row.
+var cutAfterDollar = regexp.MustCompile(`\$\\+\n`)
+
+// refused says whether dir makes a line that Commands documents it refuses: one with a carriage return
+// both at a line end and elsewhere, or, with the carriage returns taken out, a dollar, one or more
+// backslashes and a newline in a row. It is said here again, so that a wrong change of Commands fails.
+func refused(dir string) bool {
+	mixed := strings.Contains(dir, "\r\n") && strings.Contains(strings.ReplaceAll(dir, "\r\n", ""), "\r")
+	return mixed || cutAfterDollar.MatchString(strings.ReplaceAll(dir, "\r", ""))
 }
 
 // What it costs when this fails: a wrapper behind some path is read as a plain command.
