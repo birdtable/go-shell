@@ -131,7 +131,7 @@ func TestCommandsRefusesSomeWrappersQuotedPaths(t *testing.T) {
 func readsBoth(t *testing.T, dir, sep string) {
 	t.Helper()
 	line := "'" + dir + sep + "Sudo.EXE' git push"
-	if refused(dir) {
+	if refusedDir(dir) {
 		if cmds, err := bash.Commands(line, bash.Limits{}); !errors.Is(err, bash.ErrUnparsed) || cmds != nil {
 			t.Errorf("%q: %d commands, %v, want ErrUnparsed", line, len(cmds), err)
 		}
@@ -162,10 +162,10 @@ func readsBoth(t *testing.T, dir, sep string) {
 // cutAfterDollar is a dollar, one or more backslashes and a newline in a row.
 var cutAfterDollar = regexp.MustCompile(`\$\\+\n`)
 
-// refused says whether dir makes a line that Commands documents it refuses: one with a carriage return
+// refusedDir says whether dir makes a line that Commands documents it refuses: one with a carriage return
 // both at a line end and elsewhere, or, with the carriage returns taken out, a dollar, one or more
 // backslashes and a newline in a row. It is said here again, so that a wrong change of Commands fails.
-func refused(dir string) bool {
+func refusedDir(dir string) bool {
 	mixed := strings.Contains(dir, "\r\n") && strings.Contains(strings.ReplaceAll(dir, "\r\n", ""), "\r")
 	return mixed || cutAfterDollar.MatchString(strings.ReplaceAll(dir, "\r", ""))
 }
