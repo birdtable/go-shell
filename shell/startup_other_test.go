@@ -19,7 +19,12 @@ import (
 )
 
 // startupFile is read by both shells: a function, an alias of its name, an alias alone and a PATH of its own.
-const startupFile = `f() { printf '%s\0' function "$@"; }
+//
+// It also takes away the handler of a command nobody has, by its name in bash and in zsh. Ubuntu's
+// /etc/bash.bashrc defines one that may print on stdout where a package holds the name, and a test wants
+// nothing printed there. zsh complains on stderr of a function it does not have.
+const startupFile = `unset -f command_not_found_handle command_not_found_handler 2>/dev/null
+f() { printf '%s\0' function "$@"; }
 alias f='echo alias'
 alias only='echo alias'
 PATH=/nowhere
